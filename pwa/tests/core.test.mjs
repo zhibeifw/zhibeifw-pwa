@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validId, validPath, parseCatalog, completed, limitSearchText, searchCourses, mediaURL, coverSourcePath, nativeCourseLink} from '../core.mjs';
-test('在原生 App 打开同一门课，Android 的回退地址保留课程', () => {
+test('在原生 App 打开同一门课，Android 兼容两个渠道并保留网页回退', () => {
  const id = '入中论_01';
  const params = encodeURIComponent(id);
  const page = `https://web.zhibeifw.org/#series/${params}`;
@@ -9,7 +9,7 @@ test('在原生 App 打开同一门课，Android 的回退地址保留课程', (
   assert.equal(nativeCourseLink(id, page, ua), `zhibeifw://series?id=${params}`);
  }
  assert.equal(nativeCourseLink(id, page, 'Mozilla/5.0 (Linux; Android 16) Chrome/'),
-  `intent://series?id=${params}#Intent;scheme=zhibeifw;package=com.zhibeifw.app;S.browser_fallback_url=${encodeURIComponent(page)};end`);
+  `intent://series?id=${params}#Intent;scheme=zhibeifw;S.browser_fallback_url=${encodeURIComponent(page)};end`);
  assert.equal(nativeCourseLink(id, page, 'Mozilla/5.0 (Linux; Android 16) Firefox/'), `zhibeifw://series?id=${params}`);
  assert.equal(nativeCourseLink(id, page, 'Mozilla/5.0 (Windows NT 10.0)'), `zhibeifw://series?id=${params}`);
  assert.equal(nativeCourseLink(id, page, 'Mozilla/5.0 (X11; Linux x86_64)'), null);

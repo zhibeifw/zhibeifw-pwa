@@ -5,7 +5,7 @@ export function nativeCourseLink(id, pageURL, userAgent) {
  if (/\bAndroid\b/i.test(userAgent)) {
   if (/\b(?:Android TV|Google TV|AFT\w*)\b/i.test(userAgent)) return null;
   if (/\b(?:Chrome|Chromium)\//.test(userAgent)) {
-   return `intent://${destination}#Intent;scheme=zhibeifw;package=com.zhibeifw.app;S.browser_fallback_url=${encodeURIComponent(pageURL)};end`;
+   return `intent://${destination}#Intent;scheme=zhibeifw;S.browser_fallback_url=${encodeURIComponent(pageURL)};end`;
   }
   return `zhibeifw://${destination}`;
  }
