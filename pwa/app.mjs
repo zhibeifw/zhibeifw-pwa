@@ -34,20 +34,27 @@ function layoutAppNotice(){
  appNoticeRegion.classList.toggle('is-compact',content.scrollWidth<=content.clientWidth);
 }
 new ResizeObserver(layoutAppNotice).observe(appNoticeRegion);
-let appNoticeRequest, lastAppNoticeCheck=0;
-function refreshAppNotice(force){
- if(appNoticeRequest || (!force && Date.now()-lastAppNoticeCheck<60000))return;
- lastAppNoticeCheck=Date.now();
+let appNoticeRequest, displayedNotice;
+function refreshHomeNotice(){
+ if(!document.hidden && getRoute()[0]==='home')refreshAppNotice();
+}
+function refreshAppNotice(){
+ if(appNoticeRequest)return;
  appNoticeRequest=loadAppNotice().then(value=>{
   if(!value || dismissedAppNotices.has(value.dismissalKey) || read(appNoticePreference(value.dismissalKey),false)){
    appNoticeRegion.hidden=true;
    appNoticeRegion.replaceChildren();
+   displayedNotice=null;
    return;
   }
+  if(displayedNotice?.dismissalKey===value.dismissalKey && displayedNotice.message===value.message &&
+     displayedNotice.link?.url===value.link?.url && displayedNotice.link?.label===value.link?.label)return;
+  displayedNotice=value;
   const link=value.link && el('a',{href:value.link.url,target:'_blank',rel:'noopener noreferrer'},value.link.label);
   const close=el('button',{type:'button','aria-label':'关闭公告',onclick:()=>{
    dismissedAppNotices.add(value.dismissalKey);
    write(appNoticePreference(value.dismissalKey),true);
+   displayedNotice=null;
    appNoticeRegion.hidden=true;
    appNoticeRegion.replaceChildren();
   }},icon('close'));
@@ -407,13 +414,13 @@ function updateCatalogWarning(){
 }
 async function refresh(force=false,reroute=false){
  try{
-  if(!reroute)refreshAppNotice(force);
+  if(!reroute)refreshHomeNotice();
   const result=await loadCatalog(force,reroute,attempt=>{
    main.replaceChildren(el('div',{class:'empty','aria-live':'polite'},
     el('progress',{'aria-label':'加载中…'}),el('h2',{},'正在准备内容…'),el('p',{},'第一次使用需要联网，请稍候'),
     attempt>1?el('p',{},'正在重新连接（第 '+attempt+' 次）'):null));
   });
-  if(reroute && result.routeResult!=='暂时无法连接')refreshAppNotice(true);
+  if(reroute && result.routeResult!=='暂时无法连接')refreshHomeNotice();
   if(catalog!==result.catalog){
    const enteringApp=!catalog && result.catalog;
    catalog=result.catalog;stale=result.stale;
@@ -702,7 +709,8 @@ document.addEventListener('keydown',event=>{
   $('#nav-toggle').focus();
  }
 });
-window.addEventListener('hashchange',()=>{setNavigation(false);reverse=false;render();window.scrollTo(0,0);main.focus({preventScroll:true});});
+window.addEventListener('hashchange',()=>{setNavigation(false);reverse=false;render();refreshHomeNotice();window.scrollTo(0,0);main.focus({preventScroll:true});});
+window.addEventListener('pageshow',event=>{if(event.persisted)refreshHomeNotice();});
 window.addEventListener('storage',event=>{
  const name=recordCollection(event.key);
  if(name==='favorites')favorites=readRecords(name);

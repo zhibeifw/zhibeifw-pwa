@@ -5,7 +5,7 @@ const builtin = ['https://zbfw.org', 'https://zbfw.app'];
 let origin, lastKnown, resolving, cached, restore, loading, routeRefresh, lastCheck = 0, stale = false;
 export const currentOrigin = () => origin ?? lastKnown ?? cached?.origin;
 
-export async function jsonResponse(url, limit, headers = {}, parent, timeoutMs = 15000) {
+export async function jsonResponse(url, limit, headers = {}, parent, timeoutMs = 15000, cache = 'no-cache') {
   const controller = new AbortController();
   const abort = () => controller.abort();
   let timer;
@@ -18,7 +18,7 @@ export async function jsonResponse(url, limit, headers = {}, parent, timeoutMs =
   armTimeout();
   try {
     const response = await fetch(url, {
-      headers, cache: 'no-cache', credentials: 'omit',
+      headers, cache, credentials: 'omit',
       signal: controller.signal
     });
     if (response.status === 304) return {notModified: true};
@@ -102,7 +102,7 @@ export function ensureOrigin() {
 export async function loadAppNotice() {
   try {
     const selected = await ensureOrigin();
-    const {data} = await jsonResponse(mediaURL(selected, 'app-notice.json'), 4096, {}, undefined, 5000);
+    const {data} = await jsonResponse(mediaURL(selected, 'app-notice.json'), 4096, {}, undefined, 5000, 'no-store');
     return parseAppNotice(data);
   } catch {
     return null;

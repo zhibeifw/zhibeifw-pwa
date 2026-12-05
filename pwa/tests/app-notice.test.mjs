@@ -16,8 +16,9 @@ test('公告配置、正文与可选外链', () => {
 test('公告只向已选线路读取，缺失或超限时隐藏', async t => {
   const calls = [];
   let announcement = () => Response.json({enabled:true, message:'年度共修开放报名'});
-  t.mock.method(globalThis, 'fetch', async url => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
     calls.push(url);
+    assert.equal(options.cache, url.endsWith('/app-notice.json') ? 'no-store' : 'no-cache');
     if (url === 'https://zbfw.org/domains.json') throw Error('主线路不可用');
     if (url === 'https://zbfw.app/domains.json') return Response.json({domains:['https://zbfw.app']});
     return announcement();
