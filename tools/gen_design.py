@@ -4,7 +4,7 @@
     python3 tools/gen_design.py
 
 生成（图标另读 doc/icon-map.json 与 icons-material/）：
-  ios/Shared/Design/Generated/Tokens.swift、Icons.swift
+  Shared/Design/Generated/Tokens.swift、Icons.swift
   android/app/src/main/java/com/zhibeifw/app/design/generated/Tokens.kt、Icons.kt
 生成的文件不要手改；改数值只改 JSON，再运行本脚本。只用 Python 标准库。
 """
@@ -16,7 +16,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, 'doc')
-IOS_OUT = os.path.join(ROOT, 'ios', 'Shared', 'Design', 'Generated')
+APPLE_ROOT = ROOT if os.path.isdir(os.path.join(ROOT, 'ZhibeiFW.xcodeproj')) else os.path.join(ROOT, 'ios')
+IOS_OUT = os.path.join(APPLE_ROOT, 'Shared', 'Design', 'Generated')
 AND_OUT = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'java', 'com', 'zhibeifw', 'app', 'design', 'generated')
 HEADER = '自动生成，不要手改。来源：doc/{src}，生成脚本：tools/gen_design.py'
 
@@ -368,26 +369,32 @@ def gen_icons(icons, icon_map=None):
 def main():
     tokens = json.load(open(os.path.join(DOC, 'design-tokens.json'), encoding='utf-8'))
     icons = json.load(open(os.path.join(DOC, 'icons.json'), encoding='utf-8'))
-    os.makedirs(IOS_OUT, exist_ok=True)
-    os.makedirs(AND_OUT, exist_ok=True)
-    widget_out = os.path.join(ROOT, 'ios', 'WidgetShared', 'Generated')
-    os.makedirs(widget_out, exist_ok=True)
+    widget_out = os.path.join(APPLE_ROOT, 'WidgetShared', 'Generated')
     widget = [f'// {HEADER.format(src="design-tokens.json")}', 'import CoreGraphics', '', 'enum WidgetDesign {']
     widget += [f'    static let {key}: CGFloat = {num(value)}' for key, value in tokens['widget'].items() if is_num(value)]
     widget += ['}', '']
-    open(os.path.join(widget_out, 'WidgetDesign.swift'), 'w', encoding='utf-8').write('\n'.join(widget))
-    sw, kt = gen_tokens(tokens)
-    open(os.path.join(IOS_OUT, 'Tokens.swift'), 'w', encoding='utf-8').write(sw)
-    open(os.path.join(AND_OUT, 'Tokens.kt'), 'w', encoding='utf-8').write(kt)
+
+    swift_tokens, kotlin_tokens = gen_tokens(tokens)
     icon_map = json.load(open(os.path.join(DOC, 'icon-map.json'), encoding='utf-8'))
     sw, kt = gen_icons(icons, icon_map)
     # iOS：图标名 → 苹果系统图标（SF Symbols）
     sw += '\n/// 图标名 → SF Symbols（来源：doc/icon-map.json）。\nenum SymbolName {\n    static let all: [String: String] = [\n'
     sw += ''.join(f'        "{k}": "{v["sf"]}",\n' for k, v in sorted(icon_map['icons'].items()))
     sw += '    ]\n}\n'
-    open(os.path.join(IOS_OUT, 'Icons.swift'), 'w', encoding='utf-8').write(sw)
-    open(os.path.join(AND_OUT, 'Icons.kt'), 'w', encoding='utf-8').write(kt)
-    print('已生成：', IOS_OUT, AND_OUT, sep='\n  ')
+
+    def write_files(folder, entries):
+        os.makedirs(folder, exist_ok=True)
+        for name, content in entries.items():
+            with open(os.path.join(folder, name), 'w', encoding='utf-8') as output:
+                output.write(content)
+
+    all_targets = '--all-targets' in sys.argv[1:]
+    if all_targets or os.path.isdir(os.path.join(APPLE_ROOT, 'Shared')):
+        write_files(IOS_OUT, {'Tokens.swift': swift_tokens, 'Icons.swift': sw})
+    if all_targets or os.path.isdir(os.path.join(APPLE_ROOT, 'WidgetShared')):
+        write_files(widget_out, {'WidgetDesign.swift': '\n'.join(widget)})
+    if all_targets or os.path.isdir(os.path.join(ROOT, 'android', 'app')):
+        write_files(AND_OUT, {'Tokens.kt': kotlin_tokens, 'Icons.kt': kt})
 
 
 if __name__ == '__main__':
