@@ -82,3 +82,17 @@ test('首次目录失败后按同一条线路重试，等待期间报告下一�
   assert.equal(result.catalog.categories[0].name, '分类');
   assert.equal(result.stale, false);
 });
+
+test('联网恢复后目录内容相同，200 响应也沿用当前页面数据', async t => {
+  let name = '课程';
+  t.mock.method(globalThis, 'fetch', async url => url.endsWith('/domains.json')
+    ? Response.json({domains: ['https://zbfw.org']})
+    : Response.json({categories: [{id: 'c', name}]}));
+  const {loadCatalog} = await import('../network.mjs?same-data');
+  const before = (await loadCatalog()).catalog;
+  assert.equal((await loadCatalog(true)).catalog, before);
+  name = '新课程';
+  const after = (await loadCatalog(true)).catalog;
+  assert.notEqual(after, before);
+  assert.equal(after.categories[0].name, name);
+});

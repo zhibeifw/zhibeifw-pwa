@@ -113,7 +113,7 @@ export function restoreCatalog() {
   return restore ??= cachedCatalog().then(record => {
     if (!record || !validOrigin(record.origin)) return null;
     try {
-      cached = {catalog: parseCatalog(record.raw), origin: record.origin, etag: record.etag};
+      cached = {catalog: parseCatalog(record.raw), rawKey: JSON.stringify(record.raw), origin: record.origin, etag: record.etag};
       return cached.catalog;
     } catch {
       return null;
@@ -163,8 +163,11 @@ async function fetchCatalog() {
   const result = await jsonResponse(mediaURL(origin, 'index.json'), 10 * 1024 * 1024,
     etag ? {'If-None-Match': etag} : {});
   if (!result.notModified) {
-    const catalog = parseCatalog(result.data);
-    cached = {origin, etag: result.etag, catalog};
+    const rawKey = JSON.stringify(result.data);
+    const sameCatalog = cached?.origin === origin && cached.rawKey === rawKey;
+    if (sameCatalog && etag === result.etag) return;
+    const catalog = sameCatalog ? cached.catalog : parseCatalog(result.data);
+    cached = {origin, etag: result.etag, catalog, rawKey};
     if (!await cacheCatalog({origin, etag: result.etag, raw: result.data}) && typeof indexedDB !== 'undefined') {
       console.warn('课程目录未能保存到本地数据库');
     }

@@ -64,6 +64,22 @@ function findEpisode(id){for(const s of catalog?.series??[]){const e=s.episodes.
 const coverObserver = new ResizeObserver(entries => {
  for (const {target, contentRect} of entries) updateCover(target, contentRect.width);
 });
+const visibleCovers = new WeakSet();
+const coversAwaitingConnection = new WeakSet();
+let coverReconnectVersion = 0;
+const coverVisibility = new IntersectionObserver(entries => {
+ for (const {target, isIntersecting} of entries) {
+  if (isIntersecting) {
+   visibleCovers.add(target);
+   retryCover(target);
+  } else visibleCovers.delete(target);
+ }
+});
+function retryCover(image) {
+ if (navigator.onLine && image.isConnected && visibleCovers.has(image) && coversAwaitingConnection.has(image)) {
+  updateCover(image, image.getBoundingClientRect().width, true);
+ }
+}
 function watchCoverDensity() {
  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => {
   for (const image of document.querySelectorAll('img[data-cover-path]')) {
@@ -79,18 +95,23 @@ function setCoverImage(image,path){
  image.dataset.coverPath = path;
  image.dataset.coverOrigin = origin;
  delete image.dataset.coverSrc;
+ coversAwaitingConnection.delete(image);
  image.onerror = null;
  image.removeAttribute('src');
  coverObserver.observe(image);
+ coverVisibility.observe(image);
  if (image.isConnected) updateCover(image, image.getBoundingClientRect().width);
 }
-function updateCover(image, width) {
+function updateCover(image, width, afterReconnect = false) {
  const {coverPath: path, coverOrigin: origin} = image.dataset;
  if (width <= 0 || !validPath(path)) return;
  const source = coverSourcePath(path, Math.floor(width * window.devicePixelRatio));
  const original = mediaURL(origin, path);
  const src = source === path ? original : mediaURL(origin, source) + '?zbfw-cover';
- if (image.dataset.coverSrc === src) return;
+ if (!afterReconnect && image.dataset.coverSrc === src) return;
+ coversAwaitingConnection.delete(image);
+ const startedOnline = navigator.onLine;
+ const version = coverReconnectVersion;
  image.dataset.coverSrc = src;
  image.style.visibility='';
  image.onerror=()=>{
@@ -105,6 +126,10 @@ function updateCover(image, width) {
   }
   image.removeAttribute('src');
   image.style.visibility='hidden';
+  if (!afterReconnect && (!startedOnline || !navigator.onLine || coverReconnectVersion !== version)) {
+   coversAwaitingConnection.add(image);
+   retryCover(image);
+  }
  };
  image.crossOrigin='anonymous';
  image.src=src;
@@ -208,13 +233,16 @@ function render(){
  if(!catalog)return;
  const [type,id]=getRoute();
  shelfObserver.disconnect();
- for (const image of main.querySelectorAll('img[data-cover-path]')) coverObserver.unobserve(image);
+ for (const image of main.querySelectorAll('img[data-cover-path]')) {
+  coverObserver.unobserve(image);
+  coverVisibility.unobserve(image);
+ }
  main.replaceChildren();
  document.body.dataset.page=type;
  for(const a of document.querySelectorAll('[data-nav]')){if(a.dataset.nav===(type==='category'||type==='series'?'categories':type))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
  if(type==='home'){
   pageTitle('主页');
-  if(stale && navigator.onLine)main.append(el('p',{class:'muted'},'无法更新，显示的是上一次更新的内容',el('button',{onclick:()=>refresh(true)},'重试')));
+  updateCatalogWarning();
   main.append(appNoticeRegion);
   const ongoing=newCourses(catalog.series).map(course=>{
    const last=course.episodes.at(-1);
@@ -370,6 +398,13 @@ function renderInitialFailure(){
   el('button',{id:'check-route',onclick:checkRoute},'刷新网络线路 ',el('span',{'aria-live':'polite'})));
  updateSettingsFeedback();
 }
+function updateCatalogWarning(){
+ if(getRoute()[0]!=='home')return;
+ const warning=main.querySelector('#catalog-warning');
+ if(!stale || !navigator.onLine){warning?.remove();return;}
+ if(!warning)main.querySelector('.page-head')?.after(el('p',{id:'catalog-warning',class:'muted'},
+  '无法更新，显示的是上一次更新的内容',el('button',{onclick:()=>refresh(true)},'重试')));
+}
 async function refresh(force=false,reroute=false){
  try{
   if(!reroute)refreshAppNotice(force);
@@ -379,10 +414,13 @@ async function refresh(force=false,reroute=false){
     attempt>1?el('p',{},'正在重新连接（第 '+attempt+' 次）'):null));
   });
   if(reroute && result.routeResult!=='暂时无法连接')refreshAppNotice(true);
-  if(catalog!==result.catalog||stale!==result.stale){
+  if(catalog!==result.catalog){
    const enteringApp=!catalog && result.catalog;
    catalog=result.catalog;stale=result.stale;
    if(enteringApp || getRoute()[0]!=='about')render();
+  }else if(stale!==result.stale){
+   stale=result.stale;
+   updateCatalogWarning();
   }
   return result.routeResult;
  }catch(error){
@@ -674,9 +712,11 @@ window.addEventListener('storage',event=>{
  else syncPlaybackUI();
 });
 window.addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();else refresh();});
-window.addEventListener('offline',()=>{if(stale && getRoute()[0]==='home')render();notice('网络已断开，播放需要联网');});window.addEventListener('online',async()=>{
- await refresh(true);
- if(catalog && stale && getRoute()[0]==='home')render();
+window.addEventListener('offline',()=>{updateCatalogWarning();notice('网络已断开，播放需要联网');});window.addEventListener('online',()=>{
+ coverReconnectVersion++;
+ for(const image of document.querySelectorAll('img[data-cover-path]'))retryCover(image);
+ updateCatalogWarning();
+ refresh(true);
 });
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body&&current){e.preventDefault();toggle();}});
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).catch(()=>{});
