@@ -20,6 +20,6 @@ python3 build.py
 node --test tests/*.test.mjs
 ```
 
-输出 `dist/`，可作为静态站点部署到 Cloudflare Pages 或其他 HTTPS 托管。从此仓库自动部署时，构建根目录选择仓库根目录，命令填 `python3 build.py`，输出目录填 `dist`。所有资源使用相对路径，支持部署在子目录。无服务器代理、无密钥。发布前按项目流程递增根目录构建号；页面版本由 `Version.xcconfig` 生成。没有自动提交、上传或部署步骤。
+构建输出在 `dist/`，可部署到 HTTPS 静态托管服务。线上 PWA 通过 Cloudflare Workers Builds 跟踪本仓库的 `main` 分支。推送到 `main` 后，Cloudflare 在根目录运行 `python3 build.py`，再按 `wrangler.jsonc` 部署静态资源。页面版本由 `Version.xcconfig` 生成。
 
 `prepare.py` 从共用设计令牌及官方 Material 图标生成网页资源。样式改 `style.template.css`，尺寸和配色改 `doc/design-tokens.json` 中 `_pwa`，然后重新生成。Logo 与 App 图标随 `assets` 提供。Material SVG 来自 `doc/icons-material`，许可证和来源见根目录 NOTICE。
