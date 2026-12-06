@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {parseAppNotice} from '../core.mjs';
 
-const {cases} = JSON.parse(readFileSync(new URL('../../doc/test-vectors/app-notice.json', import.meta.url)));
+const {cases} = JSON.parse(readFileSync(new URL('../doc/test-vectors/app-notice.json', import.meta.url)));
 
 test('公告配置、正文与可选外链', () => {
   for (const [name, raw, message, label, url, dismissalKey] of cases) {

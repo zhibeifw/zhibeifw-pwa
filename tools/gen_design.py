@@ -5,7 +5,7 @@
 
 生成（图标另读 doc/icon-map.json 与 icons-material/）：
   Shared/Design/Generated/Tokens.swift、Icons.swift
-  android/app/src/main/java/com/zhibeifw/app/design/generated/Tokens.kt、Icons.kt
+  app/src/main/java/com/zhibeifw/app/design/generated/Tokens.kt、Icons.kt
 生成的文件不要手改；改数值只改 JSON，再运行本脚本。只用 Python 标准库。
 """
 import json
@@ -18,7 +18,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, 'doc')
 APPLE_ROOT = ROOT if os.path.isdir(os.path.join(ROOT, 'ZhibeiFW.xcodeproj')) else os.path.join(ROOT, 'ios')
 IOS_OUT = os.path.join(APPLE_ROOT, 'Shared', 'Design', 'Generated')
-AND_OUT = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'java', 'com', 'zhibeifw', 'app', 'design', 'generated')
+ANDROID_ROOT = ROOT if os.path.isfile(os.path.join(ROOT, 'settings.gradle.kts')) else os.path.join(ROOT, 'android')
+AND_OUT = os.path.join(ANDROID_ROOT, 'app', 'src', 'main', 'java', 'com', 'zhibeifw', 'app', 'design', 'generated')
 HEADER = '自动生成，不要手改。来源：doc/{src}，生成脚本：tools/gen_design.py'
 
 
@@ -393,7 +394,7 @@ def main():
         write_files(IOS_OUT, {'Tokens.swift': swift_tokens, 'Icons.swift': sw})
     if all_targets or os.path.isdir(os.path.join(APPLE_ROOT, 'WidgetShared')):
         write_files(widget_out, {'WidgetDesign.swift': '\n'.join(widget)})
-    if all_targets or os.path.isdir(os.path.join(ROOT, 'android', 'app')):
+    if all_targets or os.path.isdir(os.path.join(ANDROID_ROOT, 'app')):
         write_files(AND_OUT, {'Tokens.kt': kotlin_tokens, 'Icons.kt': kt})
 
 

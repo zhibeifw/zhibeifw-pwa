@@ -368,7 +368,7 @@ function renderAbout(){
  ]),group('关于',[
   el('a',{class:'setting-row',href:'mailto:hello@zhibeifw.com'},icon('chat'),'联系',el('span',{class:'muted'},'hello@zhibeifw.com')),
   el('a',{class:'setting-row',href:'https://zhibeifw.com/privacy',target:'_blank',rel:'noopener'},icon('verified_user'),'隐私政策'),
-  el('a',{class:'setting-row',href:'https://github.com/zhibeifw/zhibeifw-pwa',target:'_blank',rel:'noopener'},icon('public'),'源代码'),
+  el('a',{class:'setting-row',href:'https://github.com/zhibeifw',target:'_blank',rel:'noopener'},icon('public'),'源代码'),
  ]),el('div',{class:'signature'},'智悲佛网',el('br'),'网页版 '+version));
  main.append(settings);
  updateSettingsFeedback();

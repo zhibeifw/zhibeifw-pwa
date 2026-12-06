@@ -49,7 +49,7 @@ test('使用共用的 ID、路径和线路用例；拒绝无法编码为 URL 的
  const {readFile} = await import('node:fs/promises');
  const {validOrigin} = await import('../core.mjs');
  for (const [name, validate] of [['ids',validId],['paths',validPath],['origins',validOrigin]]) {
-  const vectors=JSON.parse(await readFile(new URL('../../doc/test-vectors/'+name+'.json',import.meta.url)));
+  const vectors=JSON.parse(await readFile(new URL('../doc/test-vectors/'+name+'.json',import.meta.url)));
   for(const value of vectors.valid) assert.ok(validate(value), String(value));
   for(const value of vectors.invalid) assert.ok(!validate(value), String(value));
  }
