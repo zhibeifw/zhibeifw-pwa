@@ -20,6 +20,6 @@ python3 build.py
 node --test tests/*.test.mjs
 ```
 
-构建输出在 `dist/`，可部署到 HTTPS 静态托管服务。线上 PWA 通过 Cloudflare Workers Builds 跟踪本仓库的 `main` 分支。推送到 `main` 后，Cloudflare 在根目录运行 `python3 build.py`，再按 `wrangler.jsonc` 部署静态资源。页面版本由 `Version.xcconfig` 生成。
+构建输出在 `dist/`，可部署到 HTTPS 静态托管服务。线上 PWA 通过 Cloudflare Workers Builds 跟踪本仓库的 `main` 分支。推送到 `main` 后，Cloudflare 在根目录运行 `python3 build.py`，再按 `wrangler.jsonc` 部署静态资源。页面版本由 `Version.xcconfig` 生成。可在该提交的 GitHub 检查项 `Workers Builds: zhibeifw-pwa` 查看部署结果。
 
 `prepare.py` 从共用设计令牌及官方 Material 图标生成网页资源。样式改 `style.template.css`，尺寸和配色改 `doc/design-tokens.json` 中 `_pwa`，然后重新生成。Logo 与 App 图标随 `assets` 提供。Material SVG 来自 `doc/icons-material`，许可证和来源见根目录 NOTICE。
