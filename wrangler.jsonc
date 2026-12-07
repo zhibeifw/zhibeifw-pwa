@@ -1,7 +1,10 @@
 {
   "name": "zhibeifw-pwa",
   "compatibility_date": "2026-11-25",
+  "main": "tools/health-worker.js",
   "assets": {
+    "binding": "ASSETS",
+    "run_worker_first": ["/health.txt"],
     "directory": "./dist"
   }
 }
