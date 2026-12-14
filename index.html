@@ -47,10 +47,22 @@
 <div class="scrubber"><div class="times" aria-hidden="true"><span id="elapsed">0:00</span><span id="remaining">−0:00</span></div><input id="seek" type="range" min="0" max="1" value="0" step="1" aria-label="播放进度" disabled></div>
 </div>
 <details id="player-more"><summary aria-label="更多播放操作" title="更多播放操作"><i data-icon="more_horiz"></i></summary>
-<div class="player-menu"><button id="player-mark"></button><button id="player-favorite"></button><a id="player-series">前往课程</a></div>
+<div class="player-menu"><button id="player-mark"></button><button id="player-favorite"></button><button id="share-episode">分享本集</button><a id="player-series">前往课程</a></div>
 </details>
 </section>
 <audio id="audio" preload="none"></audio>
+<dialog id="episode-share" aria-labelledby="share-heading" aria-describedby="share-title">
+ <form method="dialog">
+  <h2 id="share-heading">分享本集</h2>
+  <p id="share-title"></p>
+  <div class="share-options">
+   <label><input type="checkbox" id="share-start">开始时间</label>
+   <input id="share-time" type="text" size="7" placeholder="MM:SS" aria-label="开始时间，分和秒" aria-describedby="share-warning" autocomplete="off" spellcheck="false" disabled>
+  </div>
+  <small role="alert" id="share-warning" hidden>请按「分钟:秒」格式输入本集结束前的时间。</small>
+  <div class="dialog-actions"><button id="share-cancel" type="button">取消</button><button type="submit" class="filled">分享</button></div>
+ </form>
+</dialog>
 <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="dialog-actions"><button value="cancel">取消</button><button value="ok" class="danger">清空</button></div></form></dialog>
 <noscript>请启用浏览器的 JavaScript 以浏览和播放课程。</noscript>
 <dialog id="playback-error" aria-labelledby="playback-message">

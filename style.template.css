@@ -66,7 +66,7 @@ nav [aria-current="page"]{font-weight:600}
 .shelf.featured{grid-auto-columns:calc((100% - var(--gap))/2)}
 .card{display:flex;flex-direction:column;align-items:stretch;min-width:0;color:inherit;text-align:left;scroll-snap-align:start}
 .cover{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:{{size8px}};background:var(--wash);box-shadow:inset 0 0 0 {{size1px}} var(--rule)}
-.card strong,.card small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card strong,.card small{display:block;overflow-wrap:anywhere}
 .card strong{font-size:{{size_95rem}};line-height:1.4;font-weight:520;margin-top:{{size6px}}}
 .card small{font-size:{{size_82rem}}}
 .card:hover strong,.section-link:hover,.album-meta a:hover{text-decoration:underline}
@@ -102,13 +102,14 @@ nav [aria-current="page"]{font-weight:600}
 .episode-main{flex:1;min-width:0;display:flex;align-items:center;position:relative;gap:{{size12px}};min-height:{{size44px}};text-align:left;padding:{{size7px}} 0}
 .episode-main:not(:disabled):hover,.track .row-action:not(:disabled):hover{background:transparent}
 .track .episode-main>i{width:{{size24px}}}
-.episode-title{display:flex;align-items:center;justify-content:space-between;gap:{{size10px}};min-width:0;flex:1}
+.episode-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:{{size10px}};min-width:0;flex:1}
 .episode-title strong{font-weight:400;font-size:{{size_92rem}};overflow-wrap:anywhere}
 .episode-title small{flex:none;font-size:{{size_8rem}};font-variant-numeric:tabular-nums}
 .track .episode-title small>i{display:none}
 .track.completed .episode-title small{display:inline-flex;align-items:center;gap:{{size4px}};padding:{{size2px}} {{size8px}};border-radius:{{size999px}};background:var(--backgroundSecondary);color:var(--ink);white-space:nowrap}
 .track.completed .episode-title small>i{display:block;width:{{size20px}};height:{{size20px}}}
-.row-action{display:grid;place-items:center;color:var(--quiet);width:{{size36px}};min-height:{{size40px}};padding:0}
+.share-episode{font-size:{{size_8rem}};color:var(--quiet);padding:0;min-width:{{size44px}};min-height:{{size44px}}}
+.row-action{display:grid;place-items:center;color:var(--quiet);width:{{size44px}};min-height:{{size44px}};padding:0}
 .row-action i{width:{{size17px}};height:{{size17px}}}
 .recent-row .cover{width:{{size60px}}}.recent-row .episode-title{align-items:flex-start;flex-direction:column;gap:{{size1px}}}
 .search-form{display:flex;gap:{{size10px}};max-width:{{size640px}};margin-bottom:{{size24px}}}
@@ -170,8 +171,8 @@ nav [aria-current="page"]{font-weight:600}
 #player-more{grid-area:more;position:relative}
 #player-more summary{list-style:none;border-radius:{{size8px}}}
 summary::-webkit-details-marker{display:none}
-.player-menu{position:absolute;bottom:calc(100% + {{size10px}});right:0;min-width:max-content;border-radius:{{size12px}};padding:{{size5px}};border:{{size1px}} solid var(--rule);background:var(--rail);box-shadow:0 {{size6px}} {{size24px}} #0003}
-.player-menu>*{display:block;width:100%;padding:{{size8px}} {{size14px}};text-align:left;font-size:{{size_9rem}}}
+.player-menu{position:absolute;bottom:calc(100% + {{size10px}});right:0;width:max-content;max-width:calc(100vw - var(--gutter) * 2);max-height:calc(100dvh - var(--playback-space,0px) - var(--header-height) - {{size20px}});overflow:auto;border-radius:{{size12px}};padding:{{size5px}};border:{{size1px}} solid var(--rule);background:var(--rail);box-shadow:0 {{size6px}} {{size24px}} #0003}
+.player-menu>*{display:block;min-height:{{size44px}};width:100%;padding:{{size8px}} {{size14px}};text-align:left;font-size:{{size_9rem}}}
 .loading{display:inline-block;width:{{size18px}};height:{{size18px}};border-radius:50%;border:{{size2px}} solid var(--rule);border-top-color:currentColor;animation:spin 1s linear infinite}
 .track .episode-main>.loading{
  display:inline-grid;
@@ -195,6 +196,16 @@ summary::-webkit-details-marker{display:none}
 @keyframes spin{to{transform:rotate(1turn)}}
 #notice{position:fixed;z-index:10;top:{{size16px}};left:50%;transform:translateX(-50%);max-width:90%;padding:{{size10px}} {{size16px}};border-radius:{{size10px}};background:var(--ink);color:var(--surface)}
 dialog{background:var(--background);color:var(--labelPrimary);border:{{size1px}} solid var(--rule);border-radius:{{size16px}};padding:{{size24px}};max-width:90vw}
+#episode-share{width:min({{size360px}},90vw);background:var(--surface);color:var(--ink)}
+#episode-share :is(h2,p){text-align:center;overflow-wrap:anywhere}
+#episode-share h2{margin:0;font-size:1em}
+#episode-share p{margin:{{size10px}} 0 {{size16px}}}
+.share-options,#episode-share .dialog-actions{display:flex;align-items:center;justify-content:space-between;gap:{{size8px}}}
+.share-options label{display:flex;align-items:center;min-height:{{size44px}};gap:{{size8px}};cursor:pointer}
+#share-start{width:1em;height:1em;accent-color:var(--accent);margin:0}
+#share-time{min-width:0;width:45%;text-align:end;font-variant-numeric:tabular-nums;border:0;border-radius:{{size6px}};background:var(--wash);padding:{{size8px}}}
+#share-time:disabled{color:var(--quiet);-webkit-text-fill-color:currentColor;opacity:1;background:none}
+#share-warning{color:var(--danger)}
 dialog::backdrop{background:#0006}.dialog-actions{display:flex;justify-content:flex-end;gap:{{size10px}};margin-top:{{size16px}}}
 @media(min-width:{{size1600px}}){.shelf{grid-auto-columns:calc((100% - 5 * var(--gap))/6)}.shelf.featured{grid-auto-columns:calc((100% - 2 * var(--gap))/3)}}
 @media(max-width:{{size1000px}}){
@@ -247,3 +258,11 @@ dialog::backdrop{background:#0006}.dialog-actions{display:flex;justify-content:f
  .transport{width:100%;max-width:{{size320px}};justify-self:center;justify-content:space-between}
 }
 @media(prefers-reduced-motion:reduce){.loading,.track .episode-main>.loading::before{animation:none}}
+
+html{scroll-padding-block:var(--header-height) var(--playback-space,0px)}
+body:has(#player:not([hidden])) #content{padding-bottom:calc(var(--playback-space,0px) + {{size22px}})}
+.actions :is(button,a){min-height:{{size44px}}}
+.shared-title{text-wrap:balance;overflow-wrap:anywhere}
+.track-head{flex-wrap:wrap}
+.episode-title small{max-width:100%;overflow-wrap:anywhere}
+#player-more summary{width:{{size44px}};height:{{size44px}}}

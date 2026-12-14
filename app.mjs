@@ -1,4 +1,4 @@
-import {validPath,mediaURL,coverSourcePath,searchCourses,limitSearchText,normalizeQuery,newCourses,timeText,manualCompletion,playbackProgress,recentEntries,nativeCourseLink} from './core.mjs';
+import {shareStartSeconds,shareLink,sharedTarget,validPath,mediaURL,coverSourcePath,searchCourses,limitSearchText,normalizeQuery,newCourses,timeText,manualCompletion,playbackProgress,recentEntries,nativeCourseLink} from './core.mjs';
 import {read,write,readRecords,writeRecord,recordCollection} from './storage.mjs';
 import {loadAppNotice,loadCatalog,currentOrigin,ensureOrigin,restoreCatalog} from './network.mjs';
 import {version} from './assets/version.mjs';
@@ -7,6 +7,12 @@ const $=s=>document.querySelector(s),main=$('#content'),audio=$('#audio');
 const seekInput = $('#seek');
 const playerDetails = seekInput.closest('.player-details');
 const sleepButton = $('#sleep');
+// 键盘定位及页面底部为实际播放器高度留出空间，包括大字号。
+const playerBar=$('#player');
+new ResizeObserver(()=>{
+ const height=playerBar.hidden?0:window.innerHeight-playerBar.getBoundingClientRect().top;
+ document.documentElement.style.setProperty('--playback-space',Math.ceil(height)+'px');
+}).observe(playerBar);
 const speedInput = $('#speed');
 let catalog=null,current=null,context='series',positionReady=false,pendingPosition=0,saveTime=0,waiting=false,reverse=false,stale=false;
 let favorites=readRecords('favorites');
@@ -65,7 +71,7 @@ function refreshAppNotice(){
 }
 for(const i of document.querySelectorAll('[data-icon]'))i.style.setProperty('--icon',`url("./assets/${i.dataset.icon}_24px.svg")`);
 const route=(type,id='')=>'#'+type+(id?'/'+encodeURIComponent(id):'');
-function getRoute(){const [type='home',...parts]=location.hash.slice(1).split('/');try{return [type||'home',decodeURIComponent(parts.join('/'))];}catch{return ['home',''];}}
+function getRoute(){const [type='home',...parts]=location.hash.slice(1).split('/');try{return [type||'home',decodeURIComponent(type==='series'?parts.join('/').split('?')[0]:parts.join('/'))];}catch{return ['home',''];}}
 const findSeries=id=>catalog?.series.find(s=>s.id===id);
 function findEpisode(id){for(const s of catalog?.series??[]){const e=s.episodes.find(e=>e.id===id);if(e)return {s,e};}return null;}
 const coverObserver = new ResizeObserver(entries => {
@@ -196,14 +202,55 @@ function updateCurrentEpisodeTime() {
  if (label.textContent !== text) label.textContent = text;
 }
 const completionIcon = done => done ? 'lesson-unmark' : 'lesson-mark';
+function openEpisodeShare(s,e){
+ const dialog=$('#episode-share'),form=dialog.querySelector('form');
+ const check=$('#share-start'),field=$('#share-time'),submit=form.querySelector('[type=submit]');
+ const active=current?.s.id===s.id && current.e.id===e.id;
+ const start=active?(positionReady?audio.currentTime:pendingPosition):0;
+ const duration=e.duration || (active && Number.isFinite(audio.duration)?audio.duration:0);
+ $('#share-title').textContent=s.title+' · '+e.title;
+ check.checked=false;
+ field.value=timeText(start).padStart(5,'0');
+ function validate(){
+  field.disabled=!check.checked;
+  const second=check.checked?shareStartSeconds(field.value,duration):null;
+  const invalid=check.checked && second===null;
+  field.setAttribute('aria-invalid',String(invalid));
+  $('#share-warning').hidden=!invalid;
+  submit.disabled=invalid;
+  return second;
+ }
+ check.onchange=field.oninput=validate;
+ $('#share-cancel').onclick=()=>dialog.close();
+ form.onsubmit=event=>{
+  event.preventDefault();
+  const second=validate();
+  if(submit.disabled)return;
+  dialog.close();
+  shareCourse(s,e,second);
+ };
+ validate();
+ dialog.showModal();
+}
+async function shareCourse(s,e,second){
+ const url=shareLink(location.href,s.id,e?.id,second);
+ const title=[s.title,e?.title,second==null?null:timeText(second)].filter(Boolean).join(' · ');
+ if(navigator.share){
+  try{await navigator.share({title,url});return;}
+  catch(error){if(error.name==='AbortError')return;}
+ }
+ try{await navigator.clipboard.writeText(url);notice('链接已复制');}
+ catch{window.prompt('复制分享链接',url);}
+}
 function episodeRow(s,e,recent=false,unavailable=false){
  const time=el('small',{},recent?null:icon('refresh'),el('span',{},(recent?e.title+' · ':'')+playbackLabel(e)));
  const mainButton=el('button',{class:'episode-main','data-episode':e.id,onclick:()=>unavailable?notice(findSeries(s.id)?'这一集已下架':'这门课已下架'):play(s,e,recent?'single':'series')},icon('play_arrow_fill1'),recent?cover(s):null,el('span',{class:'episode-title'},el('strong',{},recent?s.title:e.title),time));
  let action;
  if(recent && !findSeries(s.id))action=null;
  else if(recent)action=el('a',{class:'row-action',href:route('series',s.id),'aria-label':'前往课程 '+s.title,title:'前往课程'},icon('arrow_circle_right'));
- else{const done=!!progress.get(e.id)?.completed;action=el('button',{class:'row-action','aria-label':done?'标记为未听完':'标记为已听完','aria-pressed':done,title:done?'标记为未听完':'标记为已听完',onclick:()=>markCompleted(s,e,!progress.get(e.id)?.completed)},icon(completionIcon(done)));}
- return el('li',{class:recent?'episode recent-row':'episode track','data-row':e.id},mainButton,action);
+ else{const done=!!progress.get(e.id)?.completed;action=el('button',{class:'row-action','aria-label':(done?'标记为未听完 ':'标记为已听完 ')+e.title,'aria-pressed':done,title:done?'标记为未听完':'标记为已听完',onclick:()=>markCompleted(s,e,!progress.get(e.id)?.completed)},icon(completionIcon(done)));}
+ return el('li',{class:recent?'episode recent-row':'episode track','data-row':e.id},mainButton,
+  recent?null:el('button',{class:'share-episode','aria-label':'分享 '+e.title,onclick:()=>openEpisodeShare(s,e)},'分享'),action);
 }
 function savedCourseTitle(id){
  const favoriteTitle=favorites.get(id)?.title?.trim();
@@ -288,7 +335,14 @@ function render(){
   const appLink=nativeCourseLink(id,location.href,navigator.userAgent);
   info.append(el('div',{class:'actions'},
    el('button',{'aria-pressed':isFavorite,onclick:()=>toggleFavorite(id)},icon(isFavorite?'bookmark_fill1':'bookmark'),isFavorite?'已收藏':'收藏'),
+   el('button',{'aria-label':'分享课程 '+s.title,onclick:()=>shareCourse(s)},'分享'),
    appLink && el('a',{href:appLink},'在 App 中打开')));
+  const target=sharedTarget(location.hash,s);
+  if(target){
+   const {episode,second}=target;
+   const label=second==null?'播放 '+episode.title:episode.title+' · 从 '+timeText(second)+' 播放';
+   info.append(el('div',{class:'actions'},el('button',{class:'filled',onclick:()=>startEpisode(s,episode,'series',second)},icon('play_arrow_fill1'),el('span',{class:'shared-title'},label))));
+  }else if(target===false)info.append(el('p',{role:'status'},'分享的单集或时间点不可用，请从列表中选择。'));
   main.append(el('section',{class:'series-heading'},cover(s,'eager'),info),el('div',{class:'section-head track-head'},el('h2',{},'全部课程'),el('button',{onclick:()=>{reverse=!reverse;render();}},icon('swap_vert'),reverse?' 从新到旧':' 从旧到新')),el('ul',{class:'episode-list'},(reverse?[...s.episodes].reverse():s.episodes).map(e=>episodeRow(s,e))));document.title=s.title+' · 智悲佛网';
  }else if(type==='recent'){
   const entries=recentEntries(progress);
@@ -454,7 +508,7 @@ function play(s,e,ctx='series'){
  startEpisode(s,e,ctx);
 }
 let playbackRequest=0;
-async function startEpisode(s,e,ctx){
+async function startEpisode(s,e,ctx,start=null){
  const request=++playbackRequest;
  let origin;
  try{
@@ -469,7 +523,7 @@ async function startEpisode(s,e,ctx){
  if(playbackDialog.open)playbackDialog.close();
  failedSource=false;
  save();audio.pause();current={s,e};context=ctx;positionReady=false;waiting=true;lastSavedPosition=undefined;
- const saved=progress.get(e.id);pendingPosition=saved?.completed?0:saved?.position||0;
+ const saved=progress.get(e.id);pendingPosition=start??(saved?.completed?0:saved?.position||0);
  startedPlaying=false;
  revealOnPlay=true;
  audio.defaultPlaybackRate=Number(speedInput.value);
@@ -523,7 +577,7 @@ async function mediaError(){
 }
 $('#playback-retry').onclick=()=>{
  playbackDialog.close();
- if(current)startEpisode(current.s,current.e,context);
+ if(current)startEpisode(current.s,current.e,context,startedPlaying?null:pendingPosition);
 };
 function startAudio(){
  const request=playbackRequest;
@@ -541,7 +595,7 @@ function toggle(){
  if(!current)return;
  const record=progress.get(current.e.id);
  if(failedSource || audio.error || audio.ended || (audio.paused && record?.completed)){
-  startEpisode(current.s,current.e,context);
+  startEpisode(current.s,current.e,context,!startedPlaying && (failedSource || audio.error)?pendingPosition:null);
  }else if(!audio.paused){
   audio.pause();
  }else{
@@ -561,7 +615,7 @@ function syncPlaybackUI(){const on=!!current&&!audio.paused&&!audio.ended&&!audi
   row.classList.toggle('completed', replay);
   row.classList.toggle('active', id === current?.e.id);
   btn.firstChild.replaceWith(playing && waiting ? el('span',{class:'loading','aria-label':'加载中'}) : icon(playing ? 'pause_fill1' : recent && replay ? 'refresh' : 'play_arrow_fill1'));
-  btn.setAttribute('aria-label', (playing ? '暂停 ' : replay ? '重新播放 ' : '播放 ') + btn.textContent);
+  btn.setAttribute('aria-label', (playing ? '暂停 ' : replay ? '重新播放 ' : '播放 ') + [btn.querySelector('strong')?.textContent,btn.querySelector('small')?.textContent].join('，'));
  }
  if(current){
   const done=!!progress.get(current.e.id)?.completed;
@@ -569,7 +623,7 @@ function syncPlaybackUI(){const on=!!current&&!audio.paused&&!audio.ended&&!audi
   const action=main.querySelector(`[data-row="${current.e.id}"] button.row-action`);
   if(action){
    action.setAttribute('aria-pressed',String(done));
-   action.setAttribute('aria-label',label);
+   action.setAttribute('aria-label',label+' '+current.e.title);
    action.title=label;
    setIcon(action,completionIcon(done));
   }
@@ -590,7 +644,7 @@ function showSeekPosition(position, duration) {
  $('#remaining').textContent = '−' + timeText(Math.max(0, duration - position));
  const percent = duration > 0 ? Math.min(100, Math.max(0, position / duration * 100)) : 0;
  seekInput.style.setProperty('--seek-progress', percent + '%');
- seekInput.setAttribute('aria-valuetext', elapsed + ' / ' + timeText(duration));
+ seekInput.setAttribute('aria-valuetext', '已播放 '+elapsed+'，剩余 '+timeText(duration-position));
 }
 function updateSeek(){
  if(!current)return;
@@ -658,6 +712,11 @@ audio.addEventListener('ended',()=>{
 const more=$('#player-more');
 $('#player-mark').onclick=()=>{more.open=false;markCompleted(current.s,current.e,!progress.get(current.e.id)?.completed);};
 $('#player-favorite').onclick=()=>{more.open=false;toggleFavorite(current.s.id);};
+function closeMenu(){
+ more.open=false;
+ more.querySelector('summary').focus({preventScroll:true});
+}
+$('#share-episode').onclick=()=>{closeMenu();openEpisodeShare(current.s,current.e);};
 $('#player-series').onclick=()=>{more.open=false;};
 document.addEventListener('click',event=>{if(more.open && !more.contains(event.target))more.open=false;});
 document.addEventListener('keydown',event=>{

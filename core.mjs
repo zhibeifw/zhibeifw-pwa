@@ -116,3 +116,38 @@ export function newCourses(series) {
    .sort((a, b) => b.updatedAt - a.updatedAt)
    .slice(0, 10);
 }
+
+export function shareStartSeconds(text,duration){
+ const match=/^([0-9]{1,4}):([0-5][0-9])$/.exec(text.trim().replace('：',':'));
+ if(!match)return null;
+ const total=Number(match[1])*60+Number(match[2]);
+ return total<86400 && (!duration || total<duration)?total:null;
+}
+
+export function shareLink(page,series,episode,second){
+ const url=new URL('/',page);
+ if(!validId(series) || (episode!=null && !validId(episode)))throw new TypeError('课程编号无效');
+ let hash='series/'+encodeURIComponent(series);
+ if(episode!=null){
+  hash+='?episode='+encodeURIComponent(episode);
+  if(Number.isFinite(second) && second>=0)hash+='&t='+Math.floor(second);
+ }
+ url.hash=hash;
+ return url.href;
+}
+
+// null 为普通课程，false 表示分享的目标已不可用。
+export function sharedTarget(hash,course){
+ const split=hash.indexOf('?');
+ if(split<0)return null;
+ try{
+  if(decodeURIComponent(hash.slice(0,split))!=='#series/'+course.id)return false;
+ }catch{return false;}
+ const args=new URLSearchParams(hash.slice(split+1));
+ const episode=course.episodes.find(e=>e.id===args.get('episode'));
+ if(!episode || args.getAll('episode').length!==1 || args.getAll('t').length>1)return false;
+ const raw=args.get('t');
+ if(raw==null)return {episode,second:null};
+ if(!/^\d{1,5}$/.test(raw) || Number(raw)>=(episode.duration||86400))return false;
+ return {episode,second:Number(raw)};
+}
