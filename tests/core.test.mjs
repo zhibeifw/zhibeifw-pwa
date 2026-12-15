@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validId, validPath, parseCatalog, completed, limitSearchText, searchCourses, mediaURL, coverSourcePath, nativeCourseLink} from '../core.mjs';
+import {validId, validPath, parseCatalog, completed, limitSearchText, searchCourses, mediaURL, coverSourcePath, nativeAppLink, nativeCourseLink} from '../core.mjs';
+test('侧栏在普通页面只唤起应用，Windows 仅支持有编号的课程', () => {
+ const page='https://web.zhibeifw.app/#favorites';
+ for(const ua of ['Macintosh','iPhone','iPad','Vision Pro','Android 16 Firefox/']) {
+  assert.equal(nativeAppLink(page,ua),'zhibeifw://series');
+ }
+ assert.equal(nativeAppLink(page,'Android 16 Chrome/145'),
+  `intent://series#Intent;scheme=zhibeifw;S.browser_fallback_url=${encodeURIComponent(page)};end`);
+ for(const ua of ['Windows NT 10.0','Linux','Android TV Chrome/145','Android 16 Google TV']){
+  assert.equal(nativeAppLink(page,ua),null);
+ }
+});
 test('在原生 App 打开同一门课，Android 兼容两个渠道并保留网页回退', () => {
  const id = '入中论_01';
  const params = encodeURIComponent(id);

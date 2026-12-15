@@ -123,10 +123,22 @@ async function run(browser,checkGaps=false){
  await waitMark(page,31,true);
  const expectedLink=await page.evaluate(async()=>
   (await import('./core.mjs')).nativeCourseLink('series',location.href,navigator.userAgent));
- const openApp=page.getByRole('link',{name:'在 App 中打开',exact:true});
+ const openApp=page.locator('.course-toolbar').getByRole('link',{name:'在 App 中打开',exact:true});
+ const footer=page.getByRole('contentinfo');
+ assert.deepEqual(await footer.locator('a').evaluateAll(links=>links.map(a=>[a.href,a.target])),[
+  ['mailto:hello@zhibeifw.com',''],['tel:+16463891020',''],
+  ['https://zhibeifw.com/privacy.html','_blank'],['https://status.zhibeifw.com/','_blank']
+ ]);
+ const sidebarApp=page.locator('#sidebar .sidebar-open-app');
+ assert.equal(await sidebarApp.getAttribute('href'),expectedLink);
+ assert.equal(await sidebarApp.isVisible(),!!expectedLink);
+ assert.ok(await sidebarApp.evaluate(a=>a.nextElementSibling.dataset.nav==='about' && !a.hasAttribute('aria-current')));
  assert.equal(await openApp.count(),expectedLink?1:0);
  if(expectedLink){
   assert.equal(await openApp.getAttribute('href'),expectedLink);
+  assert.ok(await sidebarApp.evaluate(a=>
+   getComputedStyle(a.querySelector('i')).backgroundColor===getComputedStyle(document.querySelector('.about-link i')).backgroundColor &&
+   getComputedStyle(a.querySelector('svg')).stroke===getComputedStyle(a).color));
   const link=await openApp.boundingBox(),tools=await page.locator('.course-tools').boundingBox();
   assert.ok(link.x+link.width<=tools.x && Math.abs(link.y-tools.y)<1);
   assert.ok(link.y+link.height<=(await page.locator('.series-heading').boundingBox()).y);
@@ -145,6 +157,10 @@ async function run(browser,checkGaps=false){
  }),['c','e30',['e30','e5'],false,true]);
  await go(page,'favorites');
  await page.getByText('旧课原名',{exact:true}).waitFor();
+ const generalLink=await page.evaluate(async()=>
+  (await import('./core.mjs')).nativeAppLink(location.href,navigator.userAgent));
+ assert.equal(await sidebarApp.getAttribute('href'),generalLink);
+ assert.equal(await sidebarApp.isVisible(),!!generalLink);
  await go(page,'series/series');
  await waitFav(page,true);
  console.log('migration ok');
@@ -165,6 +181,14 @@ async function run(browser,checkGaps=false){
  await page.waitForFunction(()=>!audio.paused && audio.currentTime>0.01);
  await page.evaluate(()=>{audio.currentTime=12;});
  await page.waitForFunction(()=>audio.currentTime>=12&&!audio.seeking);
+ // 播放栏出现后，页脚最后一行仍可完整滚动到播放栏上方。
+ await page.waitForFunction(()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--playback-space'))>0);
+ assert.ok(await footer.evaluate(f=>{
+  window.scrollTo(0,document.documentElement.scrollHeight);
+  const clear=f.querySelector('nav').getBoundingClientRect().bottom<=document.querySelector('#player').getBoundingClientRect().top;
+  window.scrollTo(0,0);
+  return clear;
+ }));
  const primary=page.locator('.course-play');
  await page.waitForFunction(()=>document.querySelector('.course-play progress')?.value>=0.1);
  assert.equal(await primary.textContent(),'2分钟');

@@ -1,7 +1,14 @@
 export const validId = v => typeof v === 'string' && v.length > 0 && v.length <= 100 && v === v.normalize('NFC') && /^[\p{L}\p{Nd}_-]+$/u.test(v);
 export function nativeCourseLink(id, pageURL, userAgent) {
  if (!validId(id)) return null;
- const destination = `series?id=${encodeURIComponent(id)}`;
+ return nativeLink(`series?id=${encodeURIComponent(id)}`,pageURL,userAgent);
+}
+export function nativeAppLink(pageURL,userAgent) {
+ // Android 只注册了 series。省略 id 可以唤起应用，不指定课程。Windows 会拒绝无 id 的请求。
+ if (/\bWindows NT\b/i.test(userAgent)) return null;
+ return nativeLink('series',pageURL,userAgent);
+}
+function nativeLink(destination,pageURL,userAgent) {
  if (/\bAndroid\b/i.test(userAgent)) {
   if (/\b(?:Android TV|Google TV|AFT\w*)\b/i.test(userAgent)) return null;
   if (/\b(?:Chrome|Chromium)\//.test(userAgent)) {

@@ -1,10 +1,13 @@
-import {coursePlan,shareStartSeconds,shareLink,sharedTarget,validPath,mediaURL,coverSourcePath,searchCourses,limitSearchText,normalizeQuery,newCourses,timeText,manualCompletion,playbackProgress,recentEntries,nativeCourseLink,completed} from './core.mjs';
+import {coursePlan,shareStartSeconds,shareLink,sharedTarget,validPath,mediaURL,coverSourcePath,searchCourses,limitSearchText,normalizeQuery,newCourses,timeText,manualCompletion,playbackProgress,recentEntries,nativeAppLink,nativeCourseLink,completed} from './core.mjs';
 import {read,write,legacyRecords,loadFavorites,saveFavorite,episodeProgress,seriesHistory,
  recentProgress,hideRecent,saveProgress,loadSeriesPosition} from './storage.mjs';
 import {loadAppNotice,loadCatalog,currentOrigin,ensureOrigin,restoreCatalog} from './network.mjs';
 import {version} from './assets/version.mjs';
 import {palette,icons} from './assets/design.mjs';
 const $=s=>document.querySelector(s),main=$('#content'),audio=$('#audio');
+const siteDomain=/^web\.(zhibeifw\.(?:com|org|app))$/.exec(location.hostname)?.[1];
+if(siteDomain)$('#footer-privacy').hostname=siteDomain;
+$('#copyright-year').textContent=new Date().getFullYear();
 const seekInput = $('#seek');
 const playerDetails = seekInput.closest('.player-details');
 const sleepButton = $('#sleep');
@@ -370,9 +373,15 @@ async function markCompleted(s,e,done){
 }
 let renderVersion=0;
 async function render(){
+ const [type,id]=getRoute();
+ const course=type==='series'?findSeries(id):null;
+ const appLink=course?nativeCourseLink(id,location.href,navigator.userAgent):nativeAppLink(location.href,navigator.userAgent);
+ const sidebarApp=$('.sidebar-open-app');
+ sidebarApp.hidden=!appLink;
+ if(appLink)sidebarApp.href=appLink;
+ else sidebarApp.removeAttribute('href');
  if(!catalog)return;
  const revision=++renderVersion;
- const [type,id]=getRoute();
  let entries,history;
  // 只载入当前页面需要的记录，主页无需读取整个收听历史。
  if(!memoryOnly && ['series','recent','favorites'].includes(type)){
@@ -382,9 +391,8 @@ async function render(){
     rows=await recentProgress();
     entries=rows.map(row=>[row.episodeId,row]);
    }else if(type==='series'){
-    const s=findSeries(id);
     history=await loadSeriesPosition(id);
-    rows=s?await episodeProgress(s.episodes.map(e=>e.id)):await seriesHistory(id);
+    rows=course?await episodeProgress(course.episodes.map(e=>e.id)):await seriesHistory(id);
    }else{
     const missing=[...favorites].filter(([key,f])=>!f.title&&!findSeries(key));
     rows=(await Promise.all(missing.map(([key])=>seriesHistory(key)))).flat();
@@ -430,7 +438,7 @@ async function render(){
  }else if(type==='category'){
   const c=catalog.categories.find(c=>c.id===id);main.append(el('a',{class:'crumb',href:'#categories'},icon('arrow_back'),'分类'));pageTitle(c?.name??'分类');const list=catalog.series.filter(s=>s.categoryId===id);main.append(list.length?el('div',{class:'grid'},list.map(s=>card(s,courseStatus(s)))):empty('暂无课程'));
  }else if(type==='series'){
-  const s=findSeries(id);
+  const s=course;
   if(!s){
    const title=savedCourseTitle(id);
    const state=empty(title || '这门课已下架',title?'已下架':'','menu_book');
@@ -443,7 +451,6 @@ async function render(){
    el('p',{class:'album-meta'},el('a',{href:route('category',s.categoryId)},c?.name),
     (s.episodes.length?' · 共 '+s.episodes.length+' 节课':'')+' · '+courseStatus(s)));
   if(s.description)info.append(el('details',{class:'introduction'},el('summary',{},'课程简介'),el('p',{class:'description'},s.description)));
-  const appLink=nativeCourseLink(id,location.href,navigator.userAgent);
   const active=current?.s.id===id&&!audio.ended&&!replayable(progress.get(current.e.id))?current.e.id:null;
   const plan=coursePlan(s.episodes,progress,history,active);
   const tools=el('div',{class:'course-tools',role:'group','aria-label':'课程操作'},
@@ -953,6 +960,7 @@ $('.skip').onclick=e=>{e.preventDefault();main.focus();};
 function setNavigation(open){
  document.body.classList.toggle('nav-open',open);
  main.inert=open;
+ $('.site-footer').inert=open;
  playerBar.inert=open;
  $('.skip').inert=open;
  const button=$('#nav-toggle');
@@ -1008,5 +1016,5 @@ window.addEventListener('offline',()=>{updateCatalogWarning();notice('网络已�
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body&&current){e.preventDefault();toggle();}});
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).catch(()=>{});
 [catalog]=await Promise.all([restoreCatalog(),restoreLibrary()]);
-if(catalog) render();
+render();
 await refresh();
