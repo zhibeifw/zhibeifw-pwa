@@ -121,6 +121,11 @@ async function run(browser,checkGaps=false){
  await page.goto(url+'#series/series');
  await waitFav(page,true);
  await waitMark(page,31,true);
+ assert.deepEqual(await page.locator('.course-play').evaluate(button=>{
+  const {width,height,x,y}=button.getBoundingClientRect(),style=getComputedStyle(button);
+  const hit=button.contains(document.elementFromPoint(x+width/2,y-3));
+  return [width,height,style.fontSize,style.fontWeight,hit];
+ }),[175,36,'15px','700',true]);
  const expectedLink=await page.evaluate(async()=>
   (await import('./core.mjs')).nativeCourseLink('series',location.href,navigator.userAgent));
  const openApp=page.locator('.course-toolbar').getByRole('link',{name:'在 App 中打开',exact:true});
@@ -129,6 +134,11 @@ async function run(browser,checkGaps=false){
   ['mailto:hello@zhibeifw.com',''],['tel:+16463891020',''],
   ['https://zhibeifw.com/privacy.html','_blank'],['https://status.zhibeifw.com/','_blank']
  ]);
+ const download=page.getByRole('link',{name:'下载应用',exact:true});
+ assert.equal(await download.getAttribute('href'),'https://zhibeifw.com/#downloads');
+ assert.equal(await download.getAttribute('target'),'_blank');
+ assert.equal(await page.locator('.site-header [data-nav=search]').count(),0);
+ assert.deepEqual(await page.locator('#sidebar [data-nav]').evaluateAll(links=>links.slice(0,2).map(a=>a.dataset.nav)),['search','home']);
  const sidebarApp=page.locator('#sidebar .sidebar-open-app');
  assert.equal(await sidebarApp.getAttribute('href'),expectedLink);
  assert.equal(await sidebarApp.isVisible(),!!expectedLink);
@@ -177,6 +187,14 @@ async function run(browser,checkGaps=false){
  await waitMark(tab,6,false);
  await tab.close();
  console.log('multi-tab ok');
+ const search=page.locator('#sidebar [data-nav=search]');
+ await search.click();
+ const field=page.getByRole('searchbox');
+ await field.fill('测试课程');
+ await field.press('Enter');
+ await page.locator('main a.card[href="#series/series"]').click();
+ await page.locator('[data-episode=e5]').waitFor();
+ console.log('sidebar search ok');
  await page.locator('[data-episode=e5]').click();
  await page.waitForFunction(()=>!audio.paused && audio.currentTime>0.01);
  await page.evaluate(()=>{audio.currentTime=12;});
@@ -190,9 +208,32 @@ async function run(browser,checkGaps=false){
   return clear;
  }));
  const primary=page.locator('.course-play');
+ const rowWave=id=>page.locator('[data-episode="'+id+'"] > .course-wave');
+ const activeRowWave=page.locator('.episode-main > .course-wave');
+ // 从任一入口播放，同一课程的主键与当前集同时显示声波。
+ const wave=primary.locator('.course-wave[aria-hidden="true"]');
+ const checkPlaying=async id=>{
+  await rowWave(id).waitFor();
+  await wave.waitFor({timeout:4000});
+  assert.equal(await activeRowWave.count(),1);
+  assert.equal(await page.locator('#toggle').getAttribute('aria-label'),'暂停');
+  assert.equal(await primary.locator('progress').count(),1);
+ };
+ await checkPlaying('e5');
  await page.waitForFunction(()=>document.querySelector('.course-play progress')?.value>=0.1);
+ assert.ok(await page.evaluate(()=>!audio.paused&&audio.currentTime>=12));
  assert.equal(await primary.textContent(),'2分钟');
  assert.equal(await primary.getAttribute('aria-label'),'暂停，剩余2分钟');
+ assert.equal(await wave.locator('span').count(),4);
+ const liveSize=await primary.boundingBox();
+ assert.deepEqual([liveSize.width,liveSize.height],[190,36]);
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await wave.waitFor({state:'detached'});
+ assert.equal(await activeRowWave.count(),0);
+ assert.equal(await primary.getAttribute('aria-label'),'暂停，剩余2分钟');
+ assert.equal(await page.evaluate(()=>audio.paused),false);
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await checkPlaying('e5');
  // 多标签页写入可能重建课程页。在同一次页面脚本执行中定位并读取当前按钮。
  const playBackground=()=>page.evaluate(()=>getComputedStyle(document.querySelector('.course-play')).backgroundColor);
  const background=await playBackground();
@@ -203,6 +244,8 @@ async function run(browser,checkGaps=false){
  await primary.click();
  await page.waitForFunction(()=>audio.paused && document.querySelector('#toggle').getAttribute('aria-label')==='播放');
  assert.equal(await primary.getAttribute('aria-label'),'继续收听，剩余2分钟');
+ assert.equal(await wave.count(),0);
+ assert.equal(await activeRowWave.count(),0);
  await primary.click();
  await page.waitForFunction(()=>!audio.paused && document.querySelector('#toggle').getAttribute('aria-label')==='暂停');
  assert.equal(new URL(page.url()).hash,'#series/series');
@@ -212,8 +255,26 @@ async function run(browser,checkGaps=false){
  assert.equal(await page.evaluate(()=>audio.paused),false);
  await go(page,'series/series');
  await primary.locator('progress').waitFor();
+ await checkPlaying('e5');
  await page.locator('#toggle').click();
  await page.waitForFunction(()=>document.querySelector('.course-play')?.getAttribute('aria-label')==='继续收听，剩余2分钟');
+ const menuToggle=page.locator('#player-more summary');
+ const checkMenu=async(done,favorite)=>{
+  await menuToggle.click();
+  const items=page.locator('.player-menu > *');
+  assert.deepEqual(await items.allTextContents(),[done?'标记为未听完':'标记为已听完',favorite?'取消收藏':'收藏这门课','分享本集','前往课程']);
+  const icons=items.locator(':scope > :first-child[aria-hidden=true]');
+  assert.deepEqual(await icons.evaluateAll(nodes=>nodes.map(n=>n.matches('svg')?'share':
+   n.style.getPropertyValue('--icon').split('/').pop().split('_24px')[0])),
+   [done?'lesson-unmark':'lesson-mark',favorite?'bookmark_fill1':'bookmark','share','arrow_circle_right']);
+  assert.ok(await icons.evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().width===20&&n.getBoundingClientRect().height===20)));
+ };
+ await checkMenu(true,false);
+ await page.locator('#player-favorite').click();
+ await waitFav(page,true);
+ await checkMenu(true,true);
+ await page.locator('#player-favorite').click();
+ await waitFav(page,false);
  await page.waitForFunction(async()=>{
   const lib=await import('./storage.mjs');
   const [row]=await lib.episodeProgress(['e5']);
@@ -225,7 +286,13 @@ async function run(browser,checkGaps=false){
  await page.waitForFunction(()=>!audio.paused&&audio.currentTime>=12);
  await page.evaluate(()=>{audio.currentTime=119.7;});
  await page.waitForFunction(()=>document.querySelector('#now-episode').textContent==='第30课'&&audio.currentTime>=25&&!audio.paused);
+ await checkPlaying('e30');
  await page.locator('#toggle').click();
+ await page.locator('#toggle').click();
+ await checkPlaying('e30');
+ await page.locator('#toggle').click();
+ await checkMenu(false,false);
+ await page.keyboard.press('Escape');
  console.log('resume and autoplay ok');
  if(checkGaps){
   // 目录为 5、6、30、31。完成 30 后补 6，再跨过 30 接 31。
@@ -233,13 +300,15 @@ async function run(browser,checkGaps=false){
   await waitMark(page,31,false);
   await page.locator('.course-play').click();
   await page.waitForFunction(()=>!audio.paused&&audio.currentTime>=25);
-  for(const title of ['第6课','第31课']){
+  for(const [title,id] of [['第6课','e6'],['第31课','e31']]){
    await page.evaluate(()=>{audio.currentTime=119.7;});
    await page.waitForFunction(t=>document.querySelector('#now-episode').textContent===t&&!audio.paused&&audio.currentTime<3,title);
+   await checkPlaying(id);
   }
   await page.evaluate(()=>{audio.currentTime=119.7;});
   await page.waitForFunction(()=>audio.ended&&document.querySelector('.course-play')?.textContent.includes('重新收听'));
   assert.equal(await page.locator('#now-episode').textContent(),'第31课');
+  assert.equal(await page.locator('.course-wave').count(),0);
   assert.deepEqual(errors,[]);
   console.log('fill gap, skip completed and stop ok');
   await context.close();

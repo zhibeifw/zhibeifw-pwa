@@ -15,7 +15,8 @@ def theme_rules(colors):
 css+=theme_rules(t['color'])
 css+='@media(prefers-contrast:more){\n'+theme_rules(t['color']['highContrast'])+'}\n'
 (out/'theme.css').write_text(css)
-(out/'design.mjs').write_text('export const palette='+json.dumps(t['contentPalette'])+';\nexport const icons='+json.dumps(icons)+';\n')
+wave=t['component']['audioWaveform']
+(out/'design.mjs').write_text('export const palette='+json.dumps(t['contentPalette'])+';\nexport const icons='+json.dumps(icons)+';\nexport const waveform='+json.dumps({k:wave[k] for k in ('spectrumGain','spectrumExponent')})+';\n')
 for p in (root/'doc/icons-material').glob('*.svg'):shutil.copyfile(p,out/p.name)
 
 style=(root/'style.template.css').read_text()
@@ -24,6 +25,8 @@ base_px = float(t['_pwa']['dimensions']['size17px'].removesuffix('px'))
 style = style.replace('{{baseFontPercent}}', f'{base_px / 16 * 100:g}%')
 for key,value in t['_pwa']['dimensions'].items():style=style.replace('{{'+key+'}}',value)
 style=style.replace('{{accent}}',t['_pwa']['accent'])
+for key,value in t['_pwa']['downloadButton'].items():
+ style=style.replace('{{downloadButton.'+key+'}}',str(value))
 seek=t['component']['playerSeek']
 style=style.replace('{{seekMotion}}', f"{seek['durationMs']}ms cubic-bezier({seek['curveX1']},0,{seek['curveX2']},1)")
 for group, keys in [('playerSeek', ['idleHeight', 'activeHeight', 'timeGap', 'lift']),
@@ -35,7 +38,16 @@ for key,val in t['component']['seriesHeader']['playButton'].items():
  if isinstance(val,(float,int)):
   value=f'{val*100:g}%' if key.endswith('Opacity') else f'{val:g}px'
   style=style.replace('{{course.'+key+'}}',value)
-for role in ['seriesPlay','seriesCompletion','bannerText', 'bannerAction', 'appNoticeText', 'appNoticeAction']:
+play=t['_pwa']['coursePlay']
+for prefix,values in [('webPlay',play),('desktopPlay',t['component']['seriesHeader']['playButton']['desktop']),('wave',wave)]:
+ for key,value in values.items():
+  if not isinstance(value,(float,int)): continue
+  css_value=f'{value:g}px'
+  if key=='fontSize': css_value=f'{value/16:g}rem'
+  if key=='fontWeight': css_value=str(value)
+  if key=='lineHeight': css_value=f"{value/values['fontSize']:.6g}"
+  style=style.replace('{{'+prefix+'.'+key+'}}',css_value)
+for role in ['seriesCompletion','bannerText', 'bannerAction', 'appNoticeText', 'appNoticeAction']:
  font=t['font']['style'][role]
  for key,value in {'size':f"{font['size']/16:g}rem", 'weight':str(font['weight']),
                    'lineHeight':f"{font['lineHeight']/font['size']:g}"}.items():

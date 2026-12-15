@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parent
 revision=runpy.run_path(str(root/'prepare.py'))['revision']
 dest=root/'dist';dest.mkdir(exist_ok=True)
 (dest/'index.html').write_text((root/'index.html').read_text().replace('{{revision}}',revision))
-for name in ['style.css','app.mjs','core.mjs','network.mjs','storage.mjs','sw.js','manifest.webmanifest','_headers','health.txt']:
+for name in ['style.css','app.mjs','waveform.mjs','core.mjs','network.mjs','storage.mjs','sw.js','manifest.webmanifest','_headers','health.txt']:
     shutil.copyfile(root/name,dest/name)
 shutil.copytree(root/'assets',dest/'assets',dirs_exist_ok=True)
 print(dest)

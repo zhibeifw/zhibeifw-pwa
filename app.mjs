@@ -3,11 +3,16 @@ import {read,write,legacyRecords,loadFavorites,saveFavorite,episodeProgress,seri
  recentProgress,hideRecent,saveProgress,loadSeriesPosition} from './storage.mjs';
 import {loadAppNotice,loadCatalog,currentOrigin,ensureOrigin,restoreCatalog} from './network.mjs';
 import {version} from './assets/version.mjs';
+import {courseWaveform} from './waveform.mjs';
 import {palette,icons} from './assets/design.mjs';
 const $=s=>document.querySelector(s),main=$('#content'),audio=$('#audio');
 const siteDomain=/^web\.(zhibeifw\.(?:com|org|app))$/.exec(location.hostname)?.[1];
-if(siteDomain)$('#footer-privacy').hostname=siteDomain;
+if(siteDomain){
+ $('#footer-privacy').hostname=siteDomain;
+ $('.header-download').hostname=siteDomain;
+}
 $('#copyright-year').textContent=new Date().getFullYear();
+const wave=courseWaveform(audio,syncPlaybackUI);
 const seekInput = $('#seek');
 const playerDetails = seekInput.closest('.player-details');
 const sleepButton = $('#sleep');
@@ -734,6 +739,7 @@ $('#playback-retry').onclick=()=>{
  if(current)startEpisode(current.s,current.e,context,startedPlaying?null:pendingPosition);
 };
 function startAudio(){
+ wave.start();
  const request=playbackRequest;
  audio.play().catch(error=>{
   if(request!==playbackRequest || error.name==='AbortError' || audio.error)return;
@@ -761,6 +767,8 @@ function toggle(){
 }
 function syncPlaybackUI(){const on=!!current&&!audio.paused&&!audio.ended&&!audio.error;
  updateCurrentEpisodeTime();
+ const rowWave=on && !waiting ? wave.indicator('episode') : null;
+ let waveButton;
  for (const btn of document.querySelectorAll('[data-episode]')) {
   const id = btn.dataset.episode, row = btn.closest('.episode');
   const recent = row.classList.contains('recent-row');
@@ -768,9 +776,12 @@ function syncPlaybackUI(){const on=!!current&&!audio.paused&&!audio.ended&&!audi
   const replay = replayable(progress.get(id));
   row.classList.toggle('completed', replay);
   row.classList.toggle('active', id === current?.e.id);
-  btn.firstChild.replaceWith(playing && waiting ? el('span',{class:'loading','aria-label':'加载中'}) : icon(playing ? 'pause_fill1' : recent && replay ? 'refresh' : 'play_arrow_fill1'));
+  if(playing && !recent && rowWave)waveButton=btn;
+  else btn.firstChild.replaceWith(playing && waiting ? el('span',{class:'loading','aria-label':'加载中'}) : icon(playing ? 'pause_fill1' : recent && replay ? 'refresh' : 'play_arrow_fill1'));
   btn.setAttribute('aria-label', (playing ? '暂停 ' : replay ? '重新播放 ' : '播放 ') + [btn.querySelector('strong')?.textContent,btn.querySelector('small')?.textContent].join('，'));
  }
+ // 先恢复上一集的图标，再把声波移到当前集，避免倒序切集时移走标题。
+ if(waveButton && waveButton.firstChild!==rowWave)waveButton.firstChild.replaceWith(rowWave);
  if(current){
   const done=!!progress.get(current.e.id)?.completed;
   const label=done?'标记为未听完':'标记为已听完';
@@ -781,8 +792,9 @@ function syncPlaybackUI(){const on=!!current&&!audio.paused&&!audio.ended&&!audi
    action.title=label;
    action.replaceChildren(icon(completionIcon(done)),label);
   }
-  $('#player-mark').textContent=label;
-  $('#player-favorite').textContent=favorites.has(current.s.id)?'取消收藏':'收藏这门课';
+  $('#player-mark').replaceChildren(icon(completionIcon(done)),label);
+  const favorite=favorites.has(current.s.id);
+  $('#player-favorite').replaceChildren(icon(favorite?'bookmark_fill1':'bookmark'),favorite?'取消收藏':'收藏这门课');
   $('#player-series').href=route('series',current.s.id);
  }
  $('#toggle').setAttribute('aria-label',on?'暂停':'播放');if(on&&waiting)$('#toggle').replaceChildren(el('span',{class:'loading','aria-label':'加载中'}));else setIcon($('#toggle'),on?'pause_fill1':'play_arrow_fill1');
@@ -821,9 +833,10 @@ function updateCourseProgress(position,duration){
  }
  const minutes=Math.max(1,Math.ceil((duration-position)/60))+'分钟';
  const label=(audio.paused?'继续收听':'暂停')+'，剩余'+minutes;
- if(button.getAttribute('aria-label')!==label){
+ const indicator=!audio.paused && !waiting ? wave.indicator('course') : null;
+ if(button.getAttribute('aria-label')!==label || button.firstChild.matches('.course-wave')!==!!indicator){
   button.setAttribute('aria-label',label);
-  button.firstChild.replaceWith(icon(audio.paused?'play_arrow_fill1':'pause_fill1'));
+  if(button.firstChild!==indicator)button.firstChild.replaceWith(indicator || icon(audio.paused?'play_arrow_fill1':'pause_fill1'));
   button.lastChild.textContent=minutes;
  }
  button.querySelector('progress').value=Math.min(1,Math.max(0,position/duration));
@@ -906,6 +919,8 @@ audio.addEventListener('ended',async()=>{
  render();
 });
 const more=$('#player-more');
+$('#share-episode').prepend(shareSymbol());
+$('#player-series').prepend(icon('arrow_circle_right'));
 $('#player-mark').onclick=()=>{more.open=false;markCompleted(current.s,current.e,!progress.get(current.e.id)?.completed);};
 $('#player-favorite').onclick=()=>{more.open=false;toggleFavorite(current.s.id);};
 function closeMenu(){

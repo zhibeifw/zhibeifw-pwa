@@ -14,6 +14,7 @@
 <aside id="sidebar">
 <a class="brand" href="#home"><img src="./assets/logo.svg" alt="" width="30" height="30"><strong>智悲佛网</strong></a>
 <nav aria-label="主要导航">
+<a href="#search" data-nav="search"><i data-icon="search"></i>搜索</a>
 <a href="#home" data-nav="home"><i data-icon="home"></i>主页</a>
 <a href="#categories" data-nav="categories"><i data-icon="grid_view"></i>分类</a>
 <div class="library-nav" role="group" aria-labelledby="library-nav-title">
@@ -32,8 +33,8 @@
 </aside>
 <header class="site-header">
 <button id="nav-toggle" aria-controls="sidebar" aria-label="打开导航" aria-expanded="false"><span></span><span></span></button>
-<a class="brand" href="#home"><img src="./assets/logo.svg" alt="" width="24" height="24"><strong>智悲佛网</strong></a>
-<a class="header-search" href="#search" data-nav="search" aria-label="搜索" title="搜索"><i data-icon="search"></i></a>
+<a class="brand" href="#home" aria-label="智悲佛网"><img src="./assets/logo.svg" alt="" width="24" height="24"><strong>智悲佛网</strong></a>
+<a class="header-download" href="https://zhibeifw.com/#downloads" target="_blank" rel="noopener"><span>下载应用</span></a>
 </header>
 <main id="content" tabindex="-1"><div class="empty"><progress aria-label="载入课程"></progress><p>载入课程</p></div></main>
 <footer class="site-footer">
@@ -66,7 +67,7 @@
 <div class="player-menu"><button id="player-mark"></button><button id="player-favorite"></button><button id="share-episode">分享本集</button><a id="player-series">前往课程</a></div>
 </details>
 </section>
-<audio id="audio" preload="none"></audio>
+<audio id="audio" crossorigin="anonymous" preload="none"></audio>
 <dialog id="episode-share" aria-labelledby="share-heading" aria-describedby="share-title">
  <form method="dialog">
   <h2 id="share-heading">分享本集</h2>

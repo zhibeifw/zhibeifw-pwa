@@ -887,6 +887,26 @@
   },
   "_pwa": {
     "_说明": "网页版布局尺寸；由 pwa/prepare.py 根据模板生成 CSS，独立于原生端布局。",
+    "downloadButton": {
+      "background": "#a63c25",
+      "hover": "#87301f",
+      "weight": 640,
+      "lineHeight": 1.6,
+      "compactBrandWidth": "14rem"
+    },
+    "coursePlay": {
+      "_来源": "Apple Podcasts 网页版课程主键，常规字号下手机和宽屏一致。播放进度沿用桌面版的长度与间距。",
+      "width": 175,
+      "height": 36,
+      "gap": 12,
+      "padding": 22,
+      "iconSize": 16,
+      "maskSize": 22,
+      "iconGap": 5,
+      "fontSize": 15,
+      "fontWeight": 700,
+      "lineHeight": 20
+    },
     "dimensions": {
       "size17px": "17px",
       "size240px": "240px",
