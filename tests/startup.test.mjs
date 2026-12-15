@@ -16,7 +16,7 @@ test('冷启动先读取本地目录，线路不可用时保留目录且不进�
     configurable: true,
     value: {open: (name, version) => {
       assert.equal(name, 'zhibeifw.db');
-      assert.equal(version, 1);
+      assert.equal(version, 2);
       return complete({transaction: () => {
         const transaction = {objectStore: () => ({get: key => ({result: key === 'current' ? saved : undefined})})};
         queueMicrotask(() => transaction.oncomplete());

@@ -97,9 +97,9 @@ export function manualCompletion(previous, duration, done) {
 }
 
 export function playbackProgress(previous, position, duration, modified) {
-  const done = !!previous?.completed || completed(position, duration);
+  const done = completed(position, duration);
   return {
-    ...previous, position: done ? 0 : position, duration, completed: done, modified,
+    ...previous, position: done ? 0 : position, duration, completed: !!previous?.completed || done, modified,
     hidden: previous?.hidden ?? false
   };
 }
@@ -150,4 +150,20 @@ export function sharedTarget(hash,course){
  if(raw==null)return {episode,second:null};
  if(!/^\d{1,5}$/.test(raw) || Number(raw)>=(episode.duration||86400))return false;
  return {episode,second:Number(raw)};
+}
+
+export function coursePlan(episodes,progress,state,activeId){
+ let count=0,latest,first,anchor,review,current;
+ for(const e of episodes){
+  const p=progress.get(e.id);
+  if(p?.completed)count++;else first??=e;
+  if(p?.modified && (!latest||p.modified>progress.get(latest.id).modified))latest=e;
+  if(e.id===activeId)current=e;
+  if(e.id===state?.reviewEpisodeId&&p?.completed&&p.position>0)review=e;
+  if(e.id===state?.studyEpisodeId&&!p?.completed&&p?.position>0)anchor=e;
+ }
+ const resume=current??review??(latest&&progress.get(latest.id).position>0?latest:null);
+ const nextUnfinished=anchor??first;
+ return {count,nextUnfinished,episode:resume??nextUnfinished??episodes[0],
+  title:!resume&&count&&count===episodes.length?'重新收听':resume||count||latest?'继续收听':'开始收听'};
 }

@@ -1,5 +1,6 @@
-import {shareStartSeconds,shareLink,sharedTarget,validPath,mediaURL,coverSourcePath,searchCourses,limitSearchText,normalizeQuery,newCourses,timeText,manualCompletion,playbackProgress,recentEntries,nativeCourseLink} from './core.mjs';
-import {read,write,readRecords,writeRecord,recordCollection} from './storage.mjs';
+import {coursePlan,shareStartSeconds,shareLink,sharedTarget,validPath,mediaURL,coverSourcePath,searchCourses,limitSearchText,normalizeQuery,newCourses,timeText,manualCompletion,playbackProgress,recentEntries,nativeCourseLink,completed} from './core.mjs';
+import {read,write,legacyRecords,loadFavorites,saveFavorite,episodeProgress,seriesHistory,
+ recentProgress,hideRecent,saveProgress,loadSeriesPosition} from './storage.mjs';
 import {loadAppNotice,loadCatalog,currentOrigin,ensureOrigin,restoreCatalog} from './network.mjs';
 import {version} from './assets/version.mjs';
 import {palette,icons} from './assets/design.mjs';
@@ -15,14 +16,33 @@ new ResizeObserver(()=>{
 }).observe(playerBar);
 const speedInput = $('#speed');
 let catalog=null,current=null,context='series',positionReady=false,pendingPosition=0,saveTime=0,waiting=false,reverse=false,stale=false;
-let favorites=readRecords('favorites');
-let progress=readRecords('progress');
+let favorites=new Map(), progress=new Map(), memoryOnly=false;
+const libraryChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('zbfw-library'):null;
+function libraryChanged(name){
+ if(libraryChannel)libraryChannel.postMessage(name);
+ else write('libraryChanged',[name,Date.now()]);
+}
+async function restoreLibrary(){
+ try{favorites=await loadFavorites();}
+ catch{
+  // 升级受阻时只读旧副本，禁止用残缺的内存数据覆盖已存资料。
+  memoryOnly=true;
+  ({favorites,progress}=legacyRecords());
+  notice('本地资料库暂不可用，请关闭其他网页版窗口后重新打开');
+ }
+}
 let noticeTimer, lastSavedPosition;
 let startedPlaying = false, revealOnPlay = true;
 let stopAfterEpisode = false;
 let checkingRoute = false, aboutRouteResult = '', initialRouteResult = '';
 function notice(text){$('#notice').textContent=text;$('#notice').hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#notice').hidden=true,5000);}
-function persist(id){if(!writeRecord('progress',id,progress.get(id)))notice('浏览器暂时无法保存收听记录');}
+async function persist(id,action){
+ try{
+  if(memoryOnly)throw Error();
+  await saveProgress(id,progress.get(id),action);
+  libraryChanged('progress');
+ }catch{notice('浏览器暂时无法保存收听记录');}
+}
 function el(tag,attrs={},...children){const node=document.createElement(tag);for(const [key,value] of Object.entries(attrs)){if(value==null)continue;if(key==='class')node.className=value;else if(key==='text')node.textContent=value;else if(key.startsWith('on'))node.addEventListener(key.slice(2),value);else node.setAttribute(key,String(value));}for(const c of children.flat())if(c!=null)node.append(c instanceof Node?c:document.createTextNode(String(c)));return node;}
 function icon(name){const node=el('i',{'aria-hidden':'true'});node.style.setProperty('--icon',`url("./assets/${name}_24px.svg")`);return node;}
 function setIcon(node,name){node.replaceChildren(icon(name));}
@@ -73,7 +93,17 @@ for(const i of document.querySelectorAll('[data-icon]'))i.style.setProperty('--i
 const route=(type,id='')=>'#'+type+(id?'/'+encodeURIComponent(id):'');
 function getRoute(){const [type='home',...parts]=location.hash.slice(1).split('/');try{return [type||'home',decodeURIComponent(type==='series'?parts.join('/').split('?')[0]:parts.join('/'))];}catch{return ['home',''];}}
 const findSeries=id=>catalog?.series.find(s=>s.id===id);
-function findEpisode(id){for(const s of catalog?.series??[]){const e=s.episodes.find(e=>e.id===id);if(e)return {s,e};}return null;}
+// 一次按需匹配当前页的单集，避免每行从头扫描目录。
+function recentEpisodes(entries){
+ const wanted=new Set(entries.map(([id])=>id)),matches=new Map();
+ for(const s of catalog.series){
+  if(!wanted.size)break;
+  for(const e of s.episodes){
+   if(wanted.delete(e.id))matches.set(e.id,{s,e});
+  }
+ }
+ return matches;
+}
 const coverObserver = new ResizeObserver(entries => {
  for (const {target, contentRect} of entries) updateCover(target, contentRect.width);
 });
@@ -184,10 +214,11 @@ const shelfObserver=new ResizeObserver(entries=>{
 
 function empty(title,detail='',symbol='library_books'){return el('div',{class:'empty'},icon(symbol),el('h2',{},title),el('p',{},detail));}
 function pageTitle(title,action){main.append(el('div',{class:'page-head'},el('h1',{},title),action));document.title=title+' · 智悲佛网';}
+function replayable(record){return !!record?.completed&&!record.position;}
 function playbackLabel(e) {
  const saved = progress.get(e.id);
  const duration = (current?.e.id === e.id && Number.isFinite(audio.duration) ? audio.duration : 0) || saved?.duration || e.duration;
- if (saved?.completed) return !duration ? '已听完' : Math.max(1, Math.round(duration / 60)) + ' 分钟';
+ if (replayable(saved)) return !duration ? '已听完' : Math.max(1, Math.round(duration / 60)) + ' 分钟';
  if (!duration) return '播放';
  const position = current?.e.id===e.id && positionReady ? audio.currentTime : saved?.position;
  return position > 0 ? '剩 ' + timeText(Math.max(0, duration-position)) : Math.max(1, Math.round(duration/60))+' 分钟';
@@ -216,6 +247,8 @@ function openEpisodeShare(s,e){
   const second=check.checked?shareStartSeconds(field.value,duration):null;
   const invalid=check.checked && second===null;
   field.setAttribute('aria-invalid',String(invalid));
+  if(invalid)field.setAttribute('aria-describedby','share-warning');
+  else field.removeAttribute('aria-describedby');
   $('#share-warning').hidden=!invalid;
   submit.disabled=invalid;
   return second;
@@ -242,15 +275,56 @@ async function shareCourse(s,e,second){
  try{await navigator.clipboard.writeText(url);notice('链接已复制');}
  catch{window.prompt('复制分享链接',url);}
 }
+function openAppSymbol(){
+ const arrow=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ arrow.setAttribute('viewBox','0 0 16 16');
+ arrow.setAttribute('aria-hidden','true');
+ arrow.innerHTML='<path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" d="M3 13 13 3M4.5 3H13v8.5"/>';
+ return arrow;
+}
+function shareSymbol(){
+ const shape=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ shape.setAttribute('viewBox','0 0 24 24');
+ shape.setAttribute('aria-hidden','true');
+ shape.innerHTML='<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M12 15V2M7 7l5-5 5 5M7 10H4v11h16V10h-3"/>';
+ return shape;
+}
+function episodeActions(s,e){
+ const done=!!progress.get(e.id)?.completed;
+ const label=done?'标记为未听完':'标记为已听完';
+ const trigger=el('button',{class:'episode-options','aria-label':e.title+'，更多操作','aria-expanded':false},icon('more_horiz'));
+ const mark=el('button',{class:'row-action','aria-label':label+' '+e.title,'aria-pressed':done,title:label,onclick:async()=>{
+  close();await markCompleted(s,e,!progress.get(e.id)?.completed);
+  main.querySelector('[data-row="'+CSS.escape(e.id)+'"] .episode-options')?.focus({preventScroll:true});
+ }},icon(completionIcon(done)),label);
+ const share=el('button',{onclick:()=>{close();openEpisodeShare(s,e);}},shareSymbol(),'分享本集');
+ const menu=el('div',{class:'episode-menu',popover:'auto',role:'group','aria-label':e.title},mark,share);
+ function close(){menu.hidePopover();trigger.focus({preventScroll:true});}
+ trigger.popoverTargetElement=menu;
+ menu.addEventListener('toggle',()=>{
+  const open=menu.matches(':popover-open');
+  trigger.setAttribute('aria-expanded',open);
+  if(!open)return;
+  const b=trigger.getBoundingClientRect();
+  menu.style.left=Math.max(0,b.right-menu.offsetWidth)+'px';
+  menu.style.top=Math.max(0,b.bottom+menu.offsetHeight>innerHeight?b.top-menu.offsetHeight:b.bottom)+'px';
+  mark.focus({preventScroll:true});
+ });
+ menu.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();close();}
+  if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();(event.key==='ArrowDown'?share:mark).focus();}
+ });
+ return [trigger,menu];
+}
+window.addEventListener('scroll',()=>main.querySelector('.episode-menu:popover-open')?.hidePopover(),true);
 function episodeRow(s,e,recent=false,unavailable=false){
  const time=el('small',{},recent?null:icon('refresh'),el('span',{},(recent?e.title+' · ':'')+playbackLabel(e)));
  const mainButton=el('button',{class:'episode-main','data-episode':e.id,onclick:()=>unavailable?notice(findSeries(s.id)?'这一集已下架':'这门课已下架'):play(s,e,recent?'single':'series')},icon('play_arrow_fill1'),recent?cover(s):null,el('span',{class:'episode-title'},el('strong',{},recent?s.title:e.title),time));
  let action;
  if(recent && !findSeries(s.id))action=null;
  else if(recent)action=el('a',{class:'row-action',href:route('series',s.id),'aria-label':'前往课程 '+s.title,title:'前往课程'},icon('arrow_circle_right'));
- else{const done=!!progress.get(e.id)?.completed;action=el('button',{class:'row-action','aria-label':(done?'标记为未听完 ':'标记为已听完 ')+e.title,'aria-pressed':done,title:done?'标记为未听完':'标记为已听完',onclick:()=>markCompleted(s,e,!progress.get(e.id)?.completed)},icon(completionIcon(done)));}
- return el('li',{class:recent?'episode recent-row':'episode track','data-row':e.id},mainButton,
-  recent?null:el('button',{class:'share-episode','aria-label':'分享 '+e.title,onclick:()=>openEpisodeShare(s,e)},'分享'),action);
+ else action=episodeActions(s,e);
+ return el('li',{class:recent?'episode recent-row':'episode track','data-row':e.id},mainButton,action);
 }
 function savedCourseTitle(id){
  const favoriteTitle=favorites.get(id)?.title?.trim();
@@ -261,16 +335,27 @@ function savedCourseTitle(id){
  }
  return latest?.seriesTitle?.trim();
 }
-function toggleFavorite(id){
+async function toggleFavorite(id){
  const series=findSeries(id) ?? current?.s;
- const value = !favorites.has(id) && {title:series.title,coverPath:series.coverPath,addedAt:Date.now()};
+ const previous=favorites.get(id);
+ const value = !previous && {title:series.title,coverPath:series.coverPath,addedAt:Date.now()};
  if(value) favorites.set(id,value);
  else favorites.delete(id);
- if(!writeRecord('favorites',id,value)) notice('浏览器暂时无法保存收藏');
+ try{
+  if(memoryOnly)throw Error();
+  await saveFavorite(id,value);
+  libraryChanged('favorites');
+ }catch{
+  if(!memoryOnly){
+   if(previous)favorites.set(id,previous);
+   else favorites.delete(id);
+  }
+  notice('浏览器暂时无法保存收藏');
+ }
  navigator.storage?.persist?.().catch(()=>{});
  render();
 }
-function markCompleted(s,e,done){
+async function markCompleted(s,e,done){
  if (current?.e.id === e.id) {
   if (done) {
    audio.pause();
@@ -279,18 +364,44 @@ function markCompleted(s,e,done){
   }
   lastSavedPosition = audio.currentTime;
  }
- progress.set(e.id,manualCompletion(progress.get(e.id),e.duration,done));
- persist(e.id);
- render();
+ progress.set(e.id,{...manualCompletion(progress.get(e.id),e.duration,done),seriesId:s.id});
+ persist(e.id,'finishReview');
+ return render();
 }
-function render(){
+let renderVersion=0;
+async function render(){
  if(!catalog)return;
+ const revision=++renderVersion;
  const [type,id]=getRoute();
+ let entries,history;
+ // 只载入当前页面需要的记录，主页无需读取整个收听历史。
+ if(!memoryOnly && ['series','recent','favorites'].includes(type)){
+  try{
+   let rows=[];
+   if(type==='recent'){
+    rows=await recentProgress();
+    entries=rows.map(row=>[row.episodeId,row]);
+   }else if(type==='series'){
+    const s=findSeries(id);
+    history=await loadSeriesPosition(id);
+    rows=s?await episodeProgress(s.episodes.map(e=>e.id)):await seriesHistory(id);
+   }else{
+    const missing=[...favorites].filter(([key,f])=>!f.title&&!findSeries(key));
+    rows=(await Promise.all(missing.map(([key])=>seriesHistory(key)))).flat();
+   }
+   if(revision!==renderVersion)return;
+   for(const row of rows)progress.set(row.episodeId,row);
+  }catch{
+   if(revision!==renderVersion)return;
+   notice('暂时无法读取本地收听记录');
+  }
+ }
  shelfObserver.disconnect();
  for (const image of main.querySelectorAll('img[data-cover-path]')) {
   coverObserver.unobserve(image);
   coverVisibility.unobserve(image);
  }
+ const opened=main.querySelector('.episode-menu:popover-open')?.closest('[data-row]')?.dataset.row;
  main.replaceChildren();
  document.body.dataset.page=type;
  for(const a of document.querySelectorAll('[data-nav]')){if(a.dataset.nav===(type==='category'||type==='series'?'categories':type))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
@@ -333,23 +444,40 @@ function render(){
     (s.episodes.length?' · 共 '+s.episodes.length+' 节课':'')+' · '+courseStatus(s)));
   if(s.description)info.append(el('details',{class:'introduction'},el('summary',{},'课程简介'),el('p',{class:'description'},s.description)));
   const appLink=nativeCourseLink(id,location.href,navigator.userAgent);
-  info.append(el('div',{class:'actions'},
-   el('button',{'aria-pressed':isFavorite,onclick:()=>toggleFavorite(id)},icon(isFavorite?'bookmark_fill1':'bookmark'),isFavorite?'已收藏':'收藏'),
-   el('button',{'aria-label':'分享课程 '+s.title,onclick:()=>shareCourse(s)},'分享'),
-   appLink && el('a',{href:appLink},'在 App 中打开')));
+  const active=current?.s.id===id&&!audio.ended&&!replayable(progress.get(current.e.id))?current.e.id:null;
+  const plan=coursePlan(s.episodes,progress,history,active);
+  const tools=el('div',{class:'course-tools',role:'group','aria-label':'课程操作'},
+   el('button',{'aria-label':'排序','aria-pressed':reverse,title:reverse?'从旧到新排序':'从新到旧排序',onclick:()=>{reverse=!reverse;render();}},icon('swap_vert')),
+   el('button',{'aria-label':'分享课程 '+s.title,title:'分享课程',onclick:()=>shareCourse(s)},shareSymbol()));
+  const primary=el('button',{class:'course-play','data-course':s.id,'data-title':plan.title,onclick:()=>{
+   if(!plan.episode)return;
+   if(current?.s.id===id&&!audio.ended&&!failedSource&&!audio.error&&
+      (!audio.paused||current.e.id===plan.episode.id&&!replayable(progress.get(plan.episode.id)))){
+    context='series';toggle();return;
+   }
+   startEpisode(s,plan.episode,'series');
+  }},icon('play_arrow_fill1'),plan.title);
+  primary.disabled=!plan.episode;
+  const favorite=el('button',{'aria-pressed':isFavorite,'aria-label':isFavorite?'取消收藏':'收藏这门课',onclick:()=>toggleFavorite(id)},icon(isFavorite?'bookmark_fill1':'bookmark'));
+  const toolbar=el('div',{class:'course-toolbar'},
+   appLink&&el('a',{class:'course-open-app',href:appLink},'在 App 中打开',openAppSymbol()),tools);
+  info.append(el('div',{class:'course-primary'},primary,favorite));
   const target=sharedTarget(location.hash,s);
   if(target){
    const {episode,second}=target;
    const label=second==null?'播放 '+episode.title:episode.title+' · 从 '+timeText(second)+' 播放';
    info.append(el('div',{class:'actions'},el('button',{class:'filled',onclick:()=>startEpisode(s,episode,'series',second)},icon('play_arrow_fill1'),el('span',{class:'shared-title'},label))));
   }else if(target===false)info.append(el('p',{role:'status'},'分享的单集或时间点不可用，请从列表中选择。'));
-  main.append(el('section',{class:'series-heading'},cover(s,'eager'),info),el('div',{class:'section-head track-head'},el('h2',{},'全部课程'),el('button',{onclick:()=>{reverse=!reverse;render();}},icon('swap_vert'),reverse?' 从新到旧':' 从旧到新')),el('ul',{class:'episode-list'},(reverse?[...s.episodes].reverse():s.episodes).map(e=>episodeRow(s,e))));document.title=s.title+' · 智悲佛网';
+  main.append(toolbar,el('section',{class:'series-heading'},cover(s,'eager'),info),
+   el('div',{class:'section-head track-head'},el('h2',{},'全部课程'),plan.count?el('span',{class:'course-count'},'已听完 '+plan.count+'/'+s.episodes.length):null),
+   el('ul',{class:'episode-list'},(reverse?[...s.episodes].reverse():s.episodes).map(e=>episodeRow(s,e))));document.title=s.title+' · 智悲佛网';
  }else if(type==='recent'){
-  const entries=recentEntries(progress);
+  entries??=recentEntries(progress);
+  const episodes=recentEpisodes(entries);
   pageTitle('最近播放',entries.length?el('button',{class:'danger',onclick:clearRecent},icon('delete'),' 清空'):null);
   main.append(entries.length?el('p',{class:'muted'},`${entries.length} 条记录`):empty('暂无收听记录','','history'));
   main.append(el('ul',{class:'episode-list'},entries.map(([id,p])=>{
-   const episode=findEpisode(id);
+   const episode=episodes.get(id);
    if(episode)return episodeRow(episode.s,episode.e,true);
    const series=findSeries(p.seriesId) ?? {id:p.seriesId,title:p.seriesTitle || id,coverPath:p.coverPath};
    return episodeRow(series,{id,title:p.episodeTitle || id,duration:p.duration},true,true);
@@ -386,6 +514,7 @@ function render(){
   else main.append(empty('输入课程名搜索','','search'));
  }else if(type==='about')renderAbout();
  else{location.hash='#home';return;}
+ if(opened&&type==='series')main.querySelector('[data-row="'+CSS.escape(opened)+'"] .episode-menu')?.showPopover();
  syncPlaybackUI();
 }
 function categoryHash(id, salt=0){
@@ -427,7 +556,22 @@ function renderAbout(){
  main.append(settings);
  updateSettingsFeedback();
 }
-function clearRecent(){const d=$('#confirm');$('#confirm-title').textContent='清空最近列表？';$('#confirm-text').textContent='列表中的记录会被移除。各课程的收听进度、已听完标记不受影响。';d.returnValue='cancel';d.showModal();d.addEventListener('close',()=>{if(d.returnValue!=='ok')return;for(const [id,p] of progress){if(!p.hidden){p.hidden=true;persist(id);}}render();},{once:true});}
+function clearRecent(){
+ const d=$('#confirm');
+ $('#confirm-title').textContent='清空最近列表？';
+ $('#confirm-text').textContent='列表中的记录会被移除。各课程的收听进度、已听完标记不受影响。';
+ d.returnValue='cancel';
+ d.showModal();
+ d.addEventListener('close',async()=>{
+  if(d.returnValue!=='ok')return;
+  try{
+   if(!memoryOnly)await hideRecent();
+   for(const p of progress.values())p.hidden=true;
+   if(!memoryOnly)libraryChanged('clear');
+   render();
+  }catch{notice('暂时无法清空最近播放');}
+ },{once:true});
+}
 function updateSettingsFeedback(){
  const routeButton=$('#check-route'),cacheButton=$('#clear-cache');
  if(routeButton){
@@ -498,9 +642,12 @@ function save(){
  const duration = Number.isFinite(audio.duration) ? audio.duration : old?.duration || e.duration;
  const record = playbackProgress(old, audio.currentTime, duration, Date.now());
  progress.set(e.id,record);
- persist(e.id);
+ persist(e.id,current.reviewing&&completed(audio.currentTime,duration)?'finishReview':undefined);
  saveTime=record.modified;
- if(!!old?.completed!==record.completed) syncPlaybackUI();
+ if(replayable(old)!==replayable(record)){
+  syncPlaybackUI();
+  if(getRoute()[0]==='series')render();
+ }
 }
 function play(s,e,ctx='series'){
  if(!e)return;
@@ -523,7 +670,7 @@ async function startEpisode(s,e,ctx,start=null){
  if(playbackDialog.open)playbackDialog.close();
  failedSource=false;
  save();audio.pause();current={s,e};context=ctx;positionReady=false;waiting=true;lastSavedPosition=undefined;
- const saved=progress.get(e.id);pendingPosition=start??(saved?.completed?0:saved?.position||0);
+ const saved=progress.get(e.id);pendingPosition=start??(saved?.position||0);
  startedPlaying=false;
  revealOnPlay=true;
  audio.defaultPlaybackRate=Number(speedInput.value);
@@ -594,7 +741,7 @@ function toggle(){
  playbackRequest++;
  if(!current)return;
  const record=progress.get(current.e.id);
- if(failedSource || audio.error || audio.ended || (audio.paused && record?.completed)){
+ if(failedSource || audio.error || audio.ended || (audio.paused && replayable(record))){
   startEpisode(current.s,current.e,context,!startedPlaying && (failedSource || audio.error)?pendingPosition:null);
  }else if(!audio.paused){
   audio.pause();
@@ -611,7 +758,7 @@ function syncPlaybackUI(){const on=!!current&&!audio.paused&&!audio.ended&&!audi
   const id = btn.dataset.episode, row = btn.closest('.episode');
   const recent = row.classList.contains('recent-row');
   const playing = id === current?.e.id && on;
-  const replay = !!progress.get(id)?.completed;
+  const replay = replayable(progress.get(id));
   row.classList.toggle('completed', replay);
   row.classList.toggle('active', id === current?.e.id);
   btn.firstChild.replaceWith(playing && waiting ? el('span',{class:'loading','aria-label':'加载中'}) : icon(playing ? 'pause_fill1' : recent && replay ? 'refresh' : 'play_arrow_fill1'));
@@ -625,7 +772,7 @@ function syncPlaybackUI(){const on=!!current&&!audio.paused&&!audio.ended&&!audi
    action.setAttribute('aria-pressed',String(done));
    action.setAttribute('aria-label',label+' '+current.e.title);
    action.title=label;
-   setIcon(action,completionIcon(done));
+   action.replaceChildren(icon(completionIcon(done)),label);
   }
   $('#player-mark').textContent=label;
   $('#player-favorite').textContent=favorites.has(current.s.id)?'取消收藏':'收藏这门课';
@@ -646,10 +793,39 @@ function showSeekPosition(position, duration) {
  seekInput.style.setProperty('--seek-progress', percent + '%');
  seekInput.setAttribute('aria-valuetext', '已播放 '+elapsed+'，剩余 '+timeText(duration-position));
 }
+// 进度直接跟随播放栏的媒体时钟，拖动或切集时不重建按钮、不抢焦点。
+function updateCourseProgress(position,duration){
+ const button=main.querySelector('.course-play');
+ if(!button)return;
+ const live=current?.s.id===button.dataset.course&&startedPlaying&&positionReady&&!audio.ended&&
+  !audio.error&&!failedSource&&Number.isFinite(position)&&Number.isFinite(duration)&&duration>0&&
+  (!audio.paused||!replayable(progress.get(current.e.id)));
+ if(!live){
+  if(button.classList.contains('is-progress')){
+   button.classList.remove('is-progress');
+   button.removeAttribute('aria-label');
+   button.replaceChildren(icon('play_arrow_fill1'),button.dataset.title);
+  }
+  return;
+ }
+ if(!button.classList.contains('is-progress')){
+  button.classList.add('is-progress');
+  button.replaceChildren(icon('play_arrow_fill1'),el('progress',{max:1,'aria-hidden':'true'}),el('span'));
+ }
+ const minutes=Math.max(1,Math.ceil((duration-position)/60))+'分钟';
+ const label=(audio.paused?'继续收听':'暂停')+'，剩余'+minutes;
+ if(button.getAttribute('aria-label')!==label){
+  button.setAttribute('aria-label',label);
+  button.firstChild.replaceWith(icon(audio.paused?'play_arrow_fill1':'pause_fill1'));
+  button.lastChild.textContent=minutes;
+ }
+ button.querySelector('progress').value=Math.min(1,Math.max(0,position/duration));
+}
 function updateSeek(){
  if(!current)return;
  const duration=Number.isFinite(audio.duration)?audio.duration:progress.get(current.e.id)?.duration||0;
  const position=positionReady && Number.isFinite(audio.currentTime)?audio.currentTime:pendingPosition;
+ updateCourseProgress(position,duration);
  seekInput.max=String(duration||1);
  if(!scrubbing)seekInput.value=String(position);
  showSeekPosition(scrubbing?seekInput.valueAsNumber:position,duration);
@@ -677,9 +853,10 @@ audio.addEventListener('playing',()=>{
  if(revealOnPlay){
   const {s,e}=current;
   const old=progress.get(e.id);
+  if(!startedPlaying)current.reviewing=!!old?.completed;
   progress.set(e.id,{...old,position:startedPlaying?audio.currentTime:pendingPosition,duration:old?.duration||e.duration,
-   completed:false,modified:Date.now(),hidden:false,seriesId:s.id,seriesTitle:s.title,episodeTitle:e.title,coverPath:s.coverPath});
-  persist(e.id);
+   completed:!!old?.completed,modified:Date.now(),hidden:false,seriesId:s.id,seriesTitle:s.title,episodeTitle:e.title,coverPath:s.coverPath});
+  persist(e.id,current.reviewing?'review':'study');
   revealOnPlay=false;
   startedPlaying=true;
   if(['series','recent'].includes(getRoute()[0]))render();
@@ -695,7 +872,7 @@ audio.addEventListener('timeupdate',()=>{
  if(Date.now()-saveTime>=5000)save();
 });
 audio.addEventListener('error',mediaError);
-audio.addEventListener('ended',()=>{
+audio.addEventListener('ended',async()=>{
  if(!audio.ended || failedSource)return;
  stopStallWatch();
  save();
@@ -703,8 +880,20 @@ audio.addEventListener('ended',()=>{
   setStopAfterEpisode(false);
  }else if(context==='series' && current){
   const {s,e}=current;
-  const next=s.episodes[s.episodes.findIndex(episode=>episode.id===e.id)+1];
-  if(next){play(s,next);return;}
+  const course=findSeries(s.id)??s;
+  const request=playbackRequest;
+  let state;
+  if(!memoryOnly){
+   try{
+    const [saved,rows]=await Promise.all([loadSeriesPosition(s.id),episodeProgress(course.episodes.map(item=>item.id))]);
+    if(request!==playbackRequest||!audio.ended)return;
+    state=saved;
+    for(const row of rows)if(row.episodeId!==e.id)progress.set(row.episodeId,row);
+   }catch{notice('暂时无法读取本地收听记录');}
+  }
+  if(request!==playbackRequest||!audio.ended)return;
+  const next=coursePlan(course.episodes,progress,state).nextUnfinished;
+  if(next&&next.id!==e.id){play(course,next);return;}
  }
  syncPlaybackUI();
  render();
@@ -723,15 +912,23 @@ document.addEventListener('keydown',event=>{
  if(event.key==='Escape' && more.open){more.open=false;more.querySelector('summary').focus();}
 });
 let scrubbing=false;
+// 移动浏览器在松手后可能仍匹配 :hover，只跟随真实指针的进出。
+let seekHover = false;
 function updateSeekHighlight() {
  playerDetails.classList.toggle('seek-active', !seekInput.disabled &&
-  (scrubbing || seekInput.matches(':hover, :focus-visible')));
+  (scrubbing || seekHover || seekInput.matches(':focus-visible')));
 }
-for (const event of ['pointerenter','pointerleave','focus','blur'])
+for (const event of ['pointerenter','pointermove'])
+ seekInput.addEventListener(event,e=>{
+  const over = e.pointerType!=='touch' && seekInput.matches(':hover');
+  if (seekHover!==over) {seekHover=over;updateSeekHighlight();}
+ });
+seekInput.addEventListener('pointerleave',()=>{seekHover=false;updateSeekHighlight();});
+for (const event of ['focus','blur'])
  seekInput.addEventListener(event, updateSeekHighlight);
 seekInput.addEventListener('pointerdown',()=>{scrubbing=true;updateSeekHighlight();});
 window.addEventListener('pointerup',()=>{scrubbing=false;updateSeekHighlight();});
-window.addEventListener('pointercancel',()=>{scrubbing=false;updateSeek();});
+window.addEventListener('pointercancel',()=>{seekHover=false;scrubbing=false;updateSeek();});
 $('#toggle').onclick=toggle;
 $('#backward').onclick=()=>seek(audio.currentTime-15);
 $('#forward').onclick=()=>seek(audio.currentTime+30);
@@ -755,13 +952,25 @@ speedInput.onchange=()=>{
 $('.skip').onclick=e=>{e.preventDefault();main.focus();};
 function setNavigation(open){
  document.body.classList.toggle('nav-open',open);
+ main.inert=open;
+ playerBar.inert=open;
+ $('.skip').inert=open;
  const button=$('#nav-toggle');
  button.setAttribute('aria-expanded',String(open));
  button.setAttribute('aria-label',open?'关闭导航':'打开导航');
+ if(open)$('#sidebar nav a').focus({preventScroll:true});
 }
+new ResizeObserver(([entry])=>{
+ if(!entry.contentRect.width && document.body.classList.contains('nav-open'))setNavigation(false);
+}).observe($('#nav-toggle'));
 $('#nav-toggle').onclick=()=>setNavigation(!document.body.classList.contains('nav-open'));
 for (const area of document.querySelectorAll('#sidebar, .site-header'))
- area.addEventListener('click',event=>{if(event.target.closest('a')) setNavigation(false);});
+ area.addEventListener('click',event=>{
+  if(event.target.closest('a') && document.body.classList.contains('nav-open')){
+   setNavigation(false);
+   main.focus({preventScroll:true});
+  }
+ });
 document.addEventListener('keydown',event=>{
  if(event.key==='Escape' && document.body.classList.contains('nav-open')){
   setNavigation(false);
@@ -769,14 +978,25 @@ document.addEventListener('keydown',event=>{
  }
 });
 window.addEventListener('hashchange',()=>{setNavigation(false);reverse=false;render();refreshHomeNotice();window.scrollTo(0,0);main.focus({preventScroll:true});});
-window.addEventListener('pageshow',event=>{if(event.persisted)refreshHomeNotice();});
-window.addEventListener('storage',event=>{
- const name=recordCollection(event.key);
- if(name==='favorites')favorites=readRecords(name);
- else if(name==='progress')progress=readRecords(name);
- else return;
- if(['favorites','recent','series'].includes(getRoute()[0]))render();
- else syncPlaybackUI();
+let reloadVersion=0;
+async function reloadLibrary(name){
+ if(memoryOnly)return;
+ const version=++reloadVersion;
+ try{
+  const id=current?.e.id;
+  const [saved,rows]=await Promise.all([loadFavorites(),id?episodeProgress([id]):[]]);
+  if(version!==reloadVersion)return;
+  favorites=saved;
+  if(name==='clear')for(const p of progress.values())p.hidden=true;
+  if(rows.length)progress.set(id,rows[0]);
+  if(['favorites','recent','series'].includes(getRoute()[0]))render();
+  else syncPlaybackUI();
+ }catch{notice('暂时无法读取本地资料库');}
+}
+window.addEventListener('pageshow',event=>{if(event.persisted){reloadLibrary();refreshHomeNotice();}});
+if(libraryChannel)libraryChannel.onmessage=event=>reloadLibrary(event.data);
+else window.addEventListener('storage',event=>{
+ if(event.key==='zbfw.pwa.libraryChanged')reloadLibrary(read('libraryChanged',[])[0]);
 });
 window.addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();else refresh();});
 window.addEventListener('offline',()=>{updateCatalogWarning();notice('网络已断开，播放需要联网');});window.addEventListener('online',()=>{
@@ -787,6 +1007,6 @@ window.addEventListener('offline',()=>{updateCatalogWarning();notice('网络已�
 });
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body&&current){e.preventDefault();toggle();}});
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).catch(()=>{});
-catalog=await restoreCatalog();
+[catalog]=await Promise.all([restoreCatalog(),restoreLibrary()]);
 if(catalog) render();
 await refresh();

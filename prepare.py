@@ -5,25 +5,37 @@ root=Path(__file__).resolve().parent
 out=root/'assets';out.mkdir(exist_ok=True)
 t=json.loads((root/'doc/design-tokens.json').read_text());icons=json.loads((root/'doc/icon-map.json').read_text())['icons']
 css='/* 自动生成：doc/design-tokens.json */\n'
-for theme in ['light','dark']:
- rules=':root{' if theme=='light' else '@media(prefers-color-scheme:dark){:root{'
- for k,v in t['color'].items():
-  if isinstance(v,dict) and theme in v:rules+=f'--{k}:{v[theme]};'
- css+=rules+'}'+('}' if theme=='dark' else '')+'\n'
+def theme_rules(colors):
+ css=''
+ for theme in ('light','dark'):
+  declarations=''.join(f'--{k}:{v[theme]};' for k,v in colors.items() if isinstance(v,dict) and theme in v)
+  rules=':root{'+declarations+'}'
+  css+=(rules if theme=='light' else '@media(prefers-color-scheme:dark){'+rules+'}')+'\n'
+ return css
+css+=theme_rules(t['color'])
+css+='@media(prefers-contrast:more){\n'+theme_rules(t['color']['highContrast'])+'}\n'
 (out/'theme.css').write_text(css)
 (out/'design.mjs').write_text('export const palette='+json.dumps(t['contentPalette'])+';\nexport const icons='+json.dumps(icons)+';\n')
 for p in (root/'doc/icons-material').glob('*.svg'):shutil.copyfile(p,out/p.name)
 
 style=(root/'style.template.css').read_text()
+style=style.replace('{{pressedOpacity}}', str(t['motion']['pressedOpacity']))
 base_px = float(t['_pwa']['dimensions']['size17px'].removesuffix('px'))
 style = style.replace('{{baseFontPercent}}', f'{base_px / 16 * 100:g}%')
 for key,value in t['_pwa']['dimensions'].items():style=style.replace('{{'+key+'}}',value)
 style=style.replace('{{accent}}',t['_pwa']['accent'])
-for group, keys in [('banner', ['height', 'radius', 'paddingH', 'bottomGap']),
+seek=t['component']['playerSeek']
+style=style.replace('{{seekMotion}}', f"{seek['durationMs']}ms cubic-bezier({seek['curveX1']},0,{seek['curveX2']},1)")
+for group, keys in [('playerSeek', ['idleHeight', 'activeHeight', 'timeGap', 'lift']),
+                    ('banner', ['height', 'radius', 'paddingH', 'bottomGap']),
                     ('appNotice', ['paddingV', 'actionGap', 'compactPaddingV', 'inlineCloseGap', 'controlSize', 'closeIconSize'])]:
  for key in keys:
   style=style.replace('{{'+group+'.'+key+'}}', f"{t['component'][group][key]:g}px")
-for role in ['bannerText', 'bannerAction', 'appNoticeText', 'appNoticeAction']:
+for key,val in t['component']['seriesHeader']['playButton'].items():
+ if isinstance(val,(float,int)):
+  value=f'{val*100:g}%' if key.endswith('Opacity') else f'{val:g}px'
+  style=style.replace('{{course.'+key+'}}',value)
+for role in ['seriesPlay','seriesCompletion','bannerText', 'bannerAction', 'appNoticeText', 'appNoticeAction']:
  font=t['font']['style'][role]
  for key,value in {'size':f"{font['size']/16:g}rem", 'weight':str(font['weight']),
                    'lineHeight':f"{font['lineHeight']/font['size']:g}"}.items():
