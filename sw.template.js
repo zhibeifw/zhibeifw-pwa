@@ -13,11 +13,30 @@ const paths = new Set(files.map(file => file === 'index.html' ? scope : new URL(
 const installIcons = new Set(['icon.png', 'icon-192.png', 'icon-512.png']
   .map(name => new URL('assets/' + name, scope).href));
 
-self.addEventListener('install', event => {
-  event.waitUntil(caches.open(shell).then(cache =>
-    cache.addAll([...paths].map(path => new Request(path, {cache: 'reload'})))
-  ));
-});
+// 部署切换时，各个 URL 可能先后更新。校验新缓存后才允许替换当前版本。
+const checksums = {{checksums}};
+async function installShell() {
+  const cache = await caches.open(shell);
+  try {
+    await cache.addAll([...paths].map(path => new Request(path, {cache: 'reload'})));
+    // 托管服务会在 HTML 中插入脚本，所以页面只核对构建标记。
+    const home = await cache.match(scope);
+    if (!home || !(await home.text()).includes('data-shell="{{revision}}"')) {
+      throw new Error('页面版本不一致');
+    }
+    await Promise.all(Object.entries(checksums).map(async ([file, expected]) => {
+      const response = await cache.match(new URL(file, scope).href);
+      if (!response) throw new Error('缺少文件：' + file);
+      const digest = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
+      const actual = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      if (actual !== expected) throw new Error('文件版本不一致：' + file);
+    }));
+  } catch (error) {
+    await caches.delete(shell);
+    throw error;
+  }
+}
+self.addEventListener('install', event => event.waitUntil(installShell()));
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {

@@ -56,5 +56,9 @@ digest = hashlib.sha256(template.encode())
 for name in files + sorted(str(p.relative_to(root)) for p in out.glob('*.png')):
     digest.update(name.encode())
     digest.update((root / name).read_bytes())
-worker = template.replace('{{files}}', json.dumps(files, indent=2)).replace('{{revision}}', digest.hexdigest()[:16])
+revision = digest.hexdigest()[:16]
+checksums = {name: hashlib.sha256((root/name).read_bytes()).hexdigest()
+             for name in files if name.endswith(('.mjs', '.css'))}
+worker = template.replace('{{files}}', json.dumps(files, indent=2)).replace('{{revision}}', revision)
+worker = worker.replace('{{checksums}}', json.dumps(checksums, indent=2))
 (root / 'sw.js').write_text('// 自动生成：sw.template.js 与界面资源\n' + worker)
