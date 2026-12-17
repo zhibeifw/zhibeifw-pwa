@@ -35,7 +35,7 @@ export function courseWaveform(audio,refresh){
   observer.observe(mark);
   return mark;
  }
- const marks={course:marker(),episode:marker()};
+ const marks={course:marker(),episode:marker(),pick:marker()};
  function draw(){
   if(!visible.size || audio.paused || reduced.matches || context?.state!=='running')return;
   analyser.getFloatFrequencyData(bins);

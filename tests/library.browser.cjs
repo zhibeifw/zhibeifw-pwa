@@ -7,7 +7,7 @@ const course={id:'series',title:'测试课程',status:'ongoing',coverPath:'cover
  episodes:[5,6,30,31].map(n=>({id:'e'+n,title:'第'+n+'课',audioPath:n+'.wav',duration:120}))};
 const other={id:'other',title:'另一门课程',status:'ongoing',coverPath:'cover.jpg',
  episodes:[{id:'other1',title:'第1课',audioPath:'other.wav',duration:120}]};
-const raw={categories:[{id:'c',name:'测试分类',series:[course,other]}]};
+const raw={featured:[{seriesId:'series',title:course.title}],categories:[{id:'c',name:'测试分类',series:[course,other]}]};
 // 使用浏览器自身的音频解码和时钟。WebKit 的媒体请求可能不经过网络拦截器。
 function useLocalAudio(){
  const bytes=new Uint8Array(44+8000*2*120),data=new DataView(bytes.buffer);
@@ -77,7 +77,148 @@ async function verifyUpgrade(page){
  assert.deepEqual(result,[true,2,1,'c',25,44]);
  console.log('upgrade rollback ok');
 }
-async function run(browser,checkGaps=false){
+async function verifyHome(page){
+ await page.goto(url);
+ const count=async n=>{
+  await page.waitForFunction(n=>document.querySelectorAll('.study-card').length===n,n);
+  const headings=await page.locator('main .section h2').allTextContents();
+  assert.deepEqual(headings,[...(n?['继续播放']:[]),'新课程','本周热门','测试分类','另一个分类','浏览分类']);
+ };
+ await page.locator('.updates').waitFor();
+ await count(0);
+ assert.equal(await page.locator('.studies').count(),0);
+ for(const selector of ['.updates .update-card','.picks .pick-card','section:has([href="#category/c"]) .shelf .card']){
+  assert.equal(await page.locator(selector).count(),10);
+ }
+ const tiles=page.locator('.browse .category');
+ assert.deepEqual(await tiles.allTextContents(),['测试分类','另一个分类']);
+ for(const width of [320,393,768,1024,1440,1920]){
+  await page.setViewportSize({width,height:960});
+  const bounds=selector=>page.locator(selector).evaluateAll(nodes=>nodes.map(n=>{
+   const {x,width,height}=n.getBoundingClientRect();return {x,width,height};
+  }));
+  const covers=await bounds('.shelf .card .cover');
+  assert.deepEqual(await bounds('.browse .category'),covers.slice(0,2));
+  if(width>=1260){
+   for(const [selector,expected] of [['.update-card',2],['.pick-card',3],['.shelf .card',4]]){
+    const items=(await bounds(selector)).slice(0,10);
+    assert.equal(items.filter(r=>r.x+r.width<=width+1).length,expected);
+   }
+  }
+ }
+ await tiles.last().click();
+ await page.locator('main .grid a[href="#series/more"]').waitFor();
+ await page.goBack();
+ await page.locator('.picks').waitFor();
+ const menuButton=page.locator('.picks .episode-options').first();
+ for(const title of ['收藏','取消收藏']){
+  await menuButton.click();
+  const actions=page.locator('.picks :popover-open button');
+  await actions.first().waitFor();
+  assert.deepEqual(await actions.allTextContents(),[title,'分享']);
+  assert.equal(await actions.locator('[aria-hidden=true]').count(),2);
+  await actions.first().click();
+  await page.locator('.picks .episode-menu button').first().filter({hasText:title==='收藏'?/^取消收藏$/:/^收藏$/}).waitFor({state:'attached'});
+ }
+ const button=page.locator('.picks .course-play').first();
+ assert.equal(await button.innerText(),'开始播放');
+ await button.click();
+ await count(1);
+ await page.locator('.studies.single [data-row=e5]').waitFor();
+ await page.locator('#toggle[aria-label="暂停"]').click();
+ await page.locator('.updates [data-row=other1] .home-play').click();
+ await count(2);
+ // 同一集同时出现在三个栏目中，各处声波和进度都应跟随播放栏。
+ const active=['.studies [data-row=other1]','.updates [data-row=other1]','.picks [data-pick=other]'];
+ for(const item of active)await page.locator(item+' .course-wave').waitFor();
+ assert.equal(await page.locator('main .course-wave').count(),3);
+ assert.equal(await page.locator('main .course-wave + progress').count(),3);
+ await page.locator('#toggle[aria-label="暂停"]').click();
+ await page.waitForFunction(()=>!document.querySelector('main .course-wave'));
+ assert.equal(await page.locator('.picks [data-pick=other] progress').count(),1);
+ await page.reload();
+ await count(2);
+ assert.equal(await button.innerText(),'继续播放');
+ for(const width of [393,768,1024,1440,1920]){
+  await page.setViewportSize({width,height:1000});
+  const [a,b]=await page.locator('.studies .study-card').evaluateAll(cards=>cards.map(c=>c.getBoundingClientRect().toJSON()));
+  assert.equal(a.top,b.top);
+  assert.equal(a.width,b.width);
+  assert.ok(b.left>=a.right);
+  if(width>=1024)assert.ok(await page.locator('.studies').evaluate(s=>s.scrollWidth<=s.clientWidth+1));
+ }
+ async function mark(id){
+  await page.locator('.studies [data-row='+id+'] .episode-options').click();
+  await page.locator('.studies :popover-open .row-action').click();
+ }
+ await mark('other1');
+ await count(1);
+ await page.locator('.studies.single').waitFor();
+ for(const id of ['e5','e6','e30','e31'])await mark(id);
+ await count(0);
+ assert.equal(await page.locator('.studies').count(),0);
+ assert.equal(await button.innerText(),'重新播放');
+ assert.ok(await page.locator('audio').evaluate(a=>a.paused));
+ // 在学课程始终排成一行，首页最多显示最近十门。
+ for(let n=1;n<=11;n++){
+  await page.evaluate(async i=>{
+   const lib=await import('./storage.mjs');
+   await lib.saveProgress('track'+i,{seriesId:'study'+i,position:8,modified:Date.now()},'study');
+  },n);
+  await page.reload();
+  await count(Math.min(10,n));
+  if(n===11){
+   const ids=await page.locator('.study-card').evaluateAll(cards=>cards.map(c=>c.dataset.study));
+   assert.deepEqual(ids,Array.from({length:10},(_,i)=>'study'+(11-i)));
+   assert.ok(await page.evaluate(async()=> (await (await import('./storage.mjs')).recentProgress()).some(p=>p.seriesId==='study1')));
+  }
+  if(n<3)continue;
+  const layouts=n===11?[[393,1],[768,2],[1024,2],[1152,3],[1280,3],[1366,3],[1440,4],[1920,4]]:[[393,1],[1440,4]];
+  for(const [width,columns] of layouts){
+   await page.setViewportSize({width,height:1000});
+   const boxes=await page.locator('.studies .study-card').evaluateAll(cards=>cards.map(c=>c.getBoundingClientRect().toJSON()));
+   for(const [i,box] of boxes.entries()){
+    assert.equal(box.top,boxes[0].top);
+    if(i)assert.ok(box.left>=boxes[i-1].right);
+   }
+   const right=await page.locator('.studies').evaluate(s=>s.getBoundingClientRect().right);
+   assert.equal(boxes.filter(b=>b.right<=right+1).length,Math.min(n,columns));
+   const first=page.locator('.study-card').first();
+   // 切换宽度时可能触发滚动锚定，在同一布局帧读取三个位置。
+   const [caption,play,menu]=await first.evaluate(card=>['.study-info','.home-play','.episode-options']
+    .map(selector=>card.querySelector(selector).getBoundingClientRect().toJSON()));
+   assert.ok(play.y>=caption.y+caption.height-1,JSON.stringify({width,n,caption,play,menu}));
+   assert.ok(Math.abs(play.x-caption.x)<1);
+   assert.ok(Math.abs(play.y-menu.y)<1 && Math.abs(menu.x-play.x-play.width-2)<1);
+   if(n===11){
+    assert.ok(await page.locator('.studies').evaluate(s=>{
+     s.scrollLeft=s.scrollWidth;
+     const visible=s.lastElementChild.getBoundingClientRect().right<=s.getBoundingClientRect().right+1;
+     s.scrollLeft=0;
+     return visible;
+    }));
+   }
+  }
+ }
+ await page.goto(url+'#recent');
+ await page.locator('.page-head .danger').click();
+ await page.locator('#confirm [value=ok]').click();
+ await page.getByText('暂无收听记录').waitFor();
+ await page.goto(url);
+ await page.locator('.updates').waitFor();
+ await count(0);
+ assert.ok(await page.locator('audio').evaluate(a=>a.paused));
+ console.log('home 0–11 courses, single row of up to 10, reload, completion and horizontal scroll ok');
+}
+async function run(browser,checkGaps=false,checkHome=false){
+ const data=structuredClone(raw);
+ if(checkHome){
+  for(let i=1;i<=11;i++)data.categories[0].series.push({...other,id:'study'+i,title:'续播课程'+i,
+   episodes:[{...other.episodes[0],id:'track'+i}]});
+  data.featured=data.categories[0].series.map(s=>({seriesId:s.id,title:s.title}));
+  data.categories.push({id:'empty',name:'暂无内容',series:[]},
+   {id:'extra',name:'另一个分类',series:[{...other,id:'more',episodes:[{...other.episodes[0],id:'more1'}]}]});
+ }
  const context=await browser.newContext();
  context.setDefaultTimeout(8000);
  const errors=[];
@@ -95,17 +236,22 @@ async function run(browser,checkGaps=false){
    if(target.pathname==='/domains.json')return Response.json({domains:['https://zbfw.org']});
    return Response.json({enabled:false});
   };
- },raw);
+ },data);
  await context.route('https://**/*',route=>{
   const request=route.request();
   const path=new URL(request.url()).pathname;
   const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
   if(request.method()==='OPTIONS')return route.fulfill({headers});
   if(path==='/domains.json')return route.fulfill({headers,json:{domains:['https://zbfw.org']}});
-  if(path==='/index.json')return route.fulfill({headers:{...headers,etag:'"v1"'},json:raw});
+  if(path==='/index.json')return route.fulfill({headers:{...headers,etag:'"v1"'},json:data});
   return route.fulfill({headers,json:{enabled:false}});
  });
  const page=await context.newPage();
+ if(checkHome){
+  try{await verifyHome(page);assert.deepEqual(errors,[]);}
+  finally{await context.close();}
+  return;
+ }
  await seed(page);
  await verifyUpgrade(page);
  const go=async (p,hash)=>{await p.evaluate(value=>location.hash=value,hash);};
@@ -117,7 +263,11 @@ async function run(browser,checkGaps=false){
   await row.locator('button.row-action').click();
  }});
  const waitMark=(p,n,on)=>p.locator('[data-row=e'+n+'] button.row-action[aria-pressed='+on+']').waitFor({state:'attached'});
- const waitFav=(p,on)=>p.locator('.series-info button[aria-pressed='+on+']').waitFor({state:'attached'});
+ const waitFav=async(p,on)=>{
+  const button=p.locator('.series-info button[aria-pressed='+on+']');
+  await button.waitFor({state:'attached'});
+  assert.equal(await button.getAttribute('aria-label'),on?'取消收藏':'收藏');
+ };
  await page.goto(url+'#series/series');
  await waitFav(page,true);
  await waitMark(page,31,true);
@@ -380,6 +530,7 @@ async function run(browser,checkGaps=false){
   }),['收藏','first']);
   await fresh.close();
   console.log('new database ok');
+  await run(browser,false,true);
   await run(browser);
   await run(browser,true);
  }finally{await browser.close();}

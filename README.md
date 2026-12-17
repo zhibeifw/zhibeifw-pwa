@@ -13,6 +13,10 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 
 打开 http://127.0.0.1:4173 。Service Worker 需要 localhost 或 HTTPS；手机不能通过普通局域网 HTTP 验证安装功能。
 
+## 首页周榜
+
+「本周热门」沿用课程目录 `index.json` 中的 `featured` 列表，每条包含 `title` 和 `seriesId`。按列表顺序去重，跳过已下架或没有单集的课程，最多展示十门。没有有效条目时隐藏该栏。网页随课程目录刷新榜单，不单独请求统计服务。
+
 ## 测试与打包
 
 ```sh

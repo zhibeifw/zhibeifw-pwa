@@ -1,8 +1,9 @@
-import {coursePlan,shareStartSeconds,shareLink,sharedTarget,validPath,mediaURL,coverSourcePath,searchCourses,limitSearchText,normalizeQuery,newCourses,timeText,manualCompletion,playbackProgress,recentEntries,nativeAppLink,nativeCourseLink,completed} from './core.mjs';
+import {coursePlan,shareStartSeconds,shareLink,sharedTarget,validPath,mediaURL,coverSourcePath,searchCourses,limitSearchText,normalizeQuery,timeText,manualCompletion,playbackProgress,recentEntries,nativeAppLink,nativeCourseLink,completed} from './core.mjs';
 import {read,write,legacyRecords,loadFavorites,saveFavorite,episodeProgress,seriesHistory,
- recentProgress,hideRecent,saveProgress,loadSeriesPosition} from './storage.mjs';
+ recentProgress,hideRecent,saveProgress,loadSeriesPosition,seriesPosition} from './storage.mjs';
 import {loadAppNotice,loadCatalog,currentOrigin,ensureOrigin,restoreCatalog} from './network.mjs';
 import {version} from './assets/version.mjs';
+import {homeSelection,homeHistory,studyCandidates,studyList,updateTime} from './home.mjs';
 import {courseWaveform} from './waveform.mjs';
 import {palette,icons} from './assets/design.mjs';
 const $=s=>document.querySelector(s),main=$('#content'),audio=$('#audio');
@@ -45,6 +46,8 @@ let stopAfterEpisode = false;
 let checkingRoute = false, aboutRouteResult = '', initialRouteResult = '';
 function notice(text){$('#notice').textContent=text;$('#notice').hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#notice').hidden=true,5000);}
 async function persist(id,action){
+ const sid=progress.get(id)?.seriesId;
+ if(action&&sid)homePositions.set(sid,seriesPosition(homePositions.get(sid),sid,id,action));
  try{
   if(memoryOnly)throw Error();
   await saveProgress(id,progress.get(id),action);
@@ -301,12 +304,19 @@ function episodeActions(s,e){
  const done=!!progress.get(e.id)?.completed;
  const label=done?'标记为未听完':'标记为已听完';
  const trigger=el('button',{class:'episode-options','aria-label':e.title+'，更多操作','aria-expanded':false},icon('more_horiz'));
+ function close(){trigger.popoverTargetElement.hidePopover();trigger.focus({preventScroll:true});}
  const mark=el('button',{class:'row-action','aria-label':label+' '+e.title,'aria-pressed':done,title:label,onclick:async()=>{
+  const study=trigger.closest('.study-card')?.dataset.study;
+  const scope=trigger.closest('.updates')?'.updates ':'';
   close();await markCompleted(s,e,!progress.get(e.id)?.completed);
-  main.querySelector('[data-row="'+CSS.escape(e.id)+'"] .episode-options')?.focus({preventScroll:true});
+  const target=study?'[data-study="'+CSS.escape(study)+'"]':scope+'[data-row="'+CSS.escape(e.id)+'"]';
+  main.querySelector(target+' .episode-options')?.focus({preventScroll:true});
  }},icon(completionIcon(done)),label);
  const share=el('button',{onclick:()=>{close();openEpisodeShare(s,e);}},shareSymbol(),'分享本集');
- const menu=el('div',{class:'episode-menu',popover:'auto',role:'group','aria-label':e.title},mark,share);
+ return rowOptions(trigger,e.title,mark,share);
+}
+function rowOptions(trigger,title,first,last){
+ const menu=el('div',{class:'episode-menu',popover:'auto',role:'group','aria-label':title},first,last);
  function close(){menu.hidePopover();trigger.focus({preventScroll:true});}
  trigger.popoverTargetElement=menu;
  menu.addEventListener('toggle',()=>{
@@ -316,15 +326,16 @@ function episodeActions(s,e){
   const b=trigger.getBoundingClientRect();
   menu.style.left=Math.max(0,b.right-menu.offsetWidth)+'px';
   menu.style.top=Math.max(0,b.bottom+menu.offsetHeight>innerHeight?b.top-menu.offsetHeight:b.bottom)+'px';
-  mark.focus({preventScroll:true});
+  first.focus({preventScroll:true});
  });
  menu.addEventListener('keydown',event=>{
   if(event.key==='Escape'){event.preventDefault();close();}
-  if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();(event.key==='ArrowDown'?share:mark).focus();}
+  if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();(event.key==='ArrowDown'?last:first).focus();}
  });
  return [trigger,menu];
 }
-window.addEventListener('scroll',()=>main.querySelector('.episode-menu:popover-open')?.hidePopover(),true);
+// 打开时浏览器可能先把触发按钮滚入视口。等菜单按按钮定位后，再响应后续滚动。
+window.addEventListener('scroll',()=>main.querySelector('.episode-options[aria-expanded=true] + .episode-menu:popover-open')?.hidePopover(),true);
 function episodeRow(s,e,recent=false,unavailable=false){
  const time=el('small',{},recent?null:icon('refresh'),el('span',{},(recent?e.title+' · ':'')+playbackLabel(e)));
  const mainButton=el('button',{class:'episode-main','data-episode':e.id,onclick:()=>unavailable?notice(findSeries(s.id)?'这一集已下架':'这门课已下架'):play(s,e,recent?'single':'series')},icon('play_arrow_fill1'),recent?cover(s):null,el('span',{class:'episode-title'},el('strong',{},recent?s.title:e.title),time));
@@ -361,7 +372,7 @@ async function toggleFavorite(id){
   notice('浏览器暂时无法保存收藏');
  }
  navigator.storage?.persist?.().catch(()=>{});
- render();
+ return render();
 }
 async function markCompleted(s,e,done){
  if (current?.e.id === e.id) {
@@ -376,6 +387,179 @@ async function markCompleted(s,e,done){
  persist(e.id,'finishReview');
  return render();
 }
+const toneCache=new Map();
+function coverTone(image){
+ const canvas=document.createElement('canvas');
+ canvas.width=48;canvas.height=8;
+ const ctx=canvas.getContext('2d');
+ const w=image.naturalWidth,h=image.naturalHeight;
+ ctx.drawImage(image,0,h*.75,w,h*.25,0,0,48,8);
+ const bytes=ctx.getImageData(0,0,48,8).data;
+ // 同色系聚合。忽略透明像素，弱化黑边、白字带来的偏色。
+ const groups=new Map(),sum=[0,0,0];let total=0,best;
+ for(let i=0;i<bytes.length;i+=4){
+  if(bytes[i+3]<128)continue;
+  const r=bytes[i],g=bytes[i+1],b=bytes[i+2];
+  const hi=Math.max(r,g,b),lo=Math.min(r,g,b);
+  const weight=(hi<20 || lo>225) ? 0.1 : 1;
+  const key=(r>>5)*64+(g>>5)*8+(b>>5);
+  const group=groups.get(key)??{rgb:[0,0,0],weight:0};
+  groups.set(key,group);
+  for(let k=0;k<3;k++){group.rgb[k]+=weight*bytes[i+k];sum[k]+=weight*bytes[i+k]}
+  total+=weight;group.weight+=weight;
+  if(!best||group.weight>best.weight)best=group;
+ }
+ if(!best)return null;
+ const rgb=sum.map((v,i)=>0.9*best.rgb[i]/best.weight+0.1*v/total);
+ // 留出亮度余量，让半透明的更新时间与播放胶囊内文字在浅色封面上也清楚。
+ const peak=Math.max(...rgb);
+ const scale=Math.min(0.84,52/Math.max(1,peak));
+ return '#'+rgb.map(v=>Math.round(12+scale*v).toString(16).padStart(2,'0')).join('');
+}
+function setCardTone(card,image,path){
+ if(!(image instanceof HTMLImageElement))return;
+ const apply=async()=>{
+  let tone=toneCache.get(path);
+  if(!tone){
+   try{
+    await image.decode();
+    tone=coverTone(image);
+    if(!tone){
+     // WebKit 在首次绘制前偶尔会读到全透明的采样。
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+     tone=coverTone(image);
+    }
+   }catch{return}
+   if(!tone)return;
+   toneCache.set(path,tone);
+  }
+  card.style.setProperty('--tone',tone);
+ };
+ if(toneCache.has(path)||image.naturalWidth)apply();
+ else image.addEventListener('load',apply,{once:true});
+}
+
+let homePositions=new Map(),studyCourses=[];
+function homePlay(s,e,resume=false){
+ const b=el('button',{class:'home-play',type:'button',onclick:()=>play(s,e,'series')});
+ b.item={s,e,resume};return b;
+}
+function homeState(){
+ for(const b of main.querySelectorAll('.home-play')){
+  const {s,e,resume}=b.item,active=e.id===current?.e.id && !failedSource&&!audio.error&&!audio.ended;
+  const on=active&&!audio.paused,live=active&&startedPlaying&&positionReady;
+  const saved=progress.get(e.id);
+  const dur=live&&Number.isFinite(audio.duration)?audio.duration:e.duration;
+  const pos=live?audio.currentTime:saved?.position||0;
+  const indicator=on&&!waiting?wave.indicator(resume?'episode':'course'):null;
+  const meter=(pos>0||on)&&dur>0;
+  const label=saved?.completed&&!pos&&!on?'已听完':Math.max(1,Math.ceil((dur-pos)/60))+'分钟';
+  const key=[label,meter,on,!!indicator].join('/');
+  if(b.dataset.view!==key){
+   b.dataset.view=key;b.setAttribute('aria-label',(on?'暂停':'播放')+s.title+' '+e.title+'，'+label);
+   b.replaceChildren(el('span',{class:'home-pill'},indicator||icon(on?'pause_fill1':'play_arrow_fill1'),meter?el('progress',{max:1,'aria-hidden':'true'}):null,label));
+  }
+  if(meter)b.querySelector('progress').value=Math.max(0,Math.min(1,pos/dur));
+ }
+}
+function homeUpdate(s){
+ const when=updateTime(s.updatedAt),e=s.episodes.at(-1);
+ const href=route('series',s.id);
+ return el('article',{class:'update-card','data-row':e.id},
+  el('a',{class:'update-art',href,'aria-label':'前往课程 '+s.title},cover(s)),
+  el('div',{class:'update-info'},
+   el('a',{href},el('strong',{},s.title),el('small',{},when?e.title+' · '+when:e.title)),
+   el('div',{class:'update-actions'},homePlay(s,e),...episodeActions(s,e))));
+}
+function homeResume({course:s,episode:e,count}){
+ const link=el('a',{class:'study-art',href:route('series',s.id)},cover(s),
+  el('div',{class:'study-info'},el('span',{},'已听完 '+count+'/'+s.episodes.length),el('strong',{},s.title),el('span',{},e.title)));
+ return el('article',{class:'study-card','data-study':s.id,'data-row':e.id},link,
+  el('div',{class:'home-actions'},homePlay(s,e,true),...episodeActions(s,e)));
+
+}
+
+function currentPlan(s,history){
+  const id=s.id;
+  const active=current?.s.id===id&&!audio.ended&&!replayable(progress.get(current.e.id))?current.e.id:null;
+  const plan=coursePlan(s.episodes,progress,history,active);
+  return plan;
+}
+function courseButton(s,history,pick=false,plan=currentPlan(s,history())){
+ const id=s.id;
+ const display=title=>pick?title.replace('收听','播放'):title;
+ const title=display(plan.title);
+ const button=el('button',{class:'course-play','data-course':id,'data-title':title,onclick:()=>{
+   const plan=currentPlan(s,history());
+   if(!plan.episode)return;
+   if(current?.s.id===id&&!audio.ended&&!failedSource&&!audio.error&&
+      (!audio.paused||current.e.id===plan.episode.id&&!replayable(progress.get(plan.episode.id)))){
+    context='series';toggle();return;
+   }
+   startEpisode(s,plan.episode,'series');
+ }},icon('play_arrow_fill1'),title);
+ button.disabled=!plan.episode;
+ if(pick){
+  button.dataset.name=s.title;
+  button.setAttribute('aria-label',title+' '+s.title);
+  button.idleTitle=()=>display(currentPlan(s,history()).title);
+ }
+ return button;
+}
+function popularCard(course){
+ const title=course.title;
+ const category=catalog.categories.find(c=>c.id===course.categoryId)?.name;
+ const link=el('a',{class:'pick-link',href:route('series',course.id)},cover(course),
+  el('span',{class:'pick-caption'},category?el('small',{},category):null,el('strong',{},title)));
+ const trigger=el('button',{class:'episode-options','aria-label':title+'，更多操作','aria-expanded':false},icon('more_horiz'));
+ const close=()=>{trigger.popoverTargetElement.hidePopover();trigger.focus({preventScroll:true});};
+ const saved=favorites.has(course.id);
+ const favorite=el('button',{onclick:async()=>{
+  close();
+  await toggleFavorite(course.id);
+  const shelf=main.querySelector('.picks');
+  if(!shelf)return;
+  shelf.querySelector('[data-pick="'+CSS.escape(course.id)+'"] .episode-options')?.focus({preventScroll:true});
+ }},icon(saved?'bookmark_fill1':'bookmark'),saved?'取消收藏':'收藏');
+ const share=el('button',{onclick:()=>{close();shareCourse(course);}},shareSymbol(),'分享');
+ const playButton=courseButton(course,()=>homePositions.get(course.id),true);
+ const actions=el('div',{class:'pick-actions'},playButton,...rowOptions(trigger,title,favorite,share));
+ const card=el('article',{class:'pick-card','data-pick':course.id},link,actions);
+ setCardTone(card,link.querySelector('img'),course.coverPath);
+ return card;
+}
+
+
+function studySection(){
+ const active=current&&!audio.ended&&!replayable(progress.get(current.e.id))?current.e.id:null;
+ const rows=studyList(studyCourses,progress,homePositions,active);
+ const layout=rows.length===1?' single':'';
+ return section('继续播放',rows.map(homeResume),'studies'+layout);
+}
+function refreshStudies(s){
+ if(document.body.dataset.page!=='home')return;
+ studyCourses=[s,...studyCourses.filter(course=>course.id!==s.id)];
+ const old=main.querySelector('.studies');
+ const next=studySection();
+ if(old){
+  const focus=document.activeElement.closest('.study-card')?.dataset.study;
+  const left=old.scrollLeft;
+  shelfObserver.unobserve(old);
+  releaseCovers(old);
+  if(!next){old.closest('section').remove();return;}
+  old.closest('section').replaceWith(next);
+  next.querySelector('.studies').scrollLeft=left;
+  if(focus)next.querySelector('[data-study="'+CSS.escape(focus)+'"] .home-play')?.focus({preventScroll:true});
+ }else if(next){
+  appNoticeRegion.after(next);
+ }
+}
+function releaseCovers(root){
+ for(const image of root.querySelectorAll('img[data-cover-path]')){
+  coverObserver.unobserve(image);
+  coverVisibility.unobserve(image);
+ }
+}
 let renderVersion=0;
 async function render(){
  const [type,id]=getRoute();
@@ -387,12 +571,19 @@ async function render(){
  else sidebarApp.removeAttribute('href');
  if(!catalog)return;
  const revision=++renderVersion;
- let entries,history;
+ const home=type==='home'?homeSelection(catalog):null;
+ let entries,history,loadedHome;
  // 只载入当前页面需要的记录，主页无需读取整个收听历史。
- if(!memoryOnly && ['series','recent','favorites'].includes(type)){
+ if(!memoryOnly && ['home','series','recent','favorites'].includes(type)){
   try{
    let rows=[];
-   if(type==='recent'){
+   if(home){
+    loadedHome=await homeHistory(catalog,home);
+    if(revision!==renderVersion)return;
+    homePositions=loadedHome.positions;
+    studyCourses=loadedHome.courses;
+    rows=loadedHome.records.values();
+   }else if(type==='recent'){
     rows=await recentProgress();
     entries=rows.map(row=>[row.episodeId,row]);
    }else if(type==='series'){
@@ -409,11 +600,15 @@ async function render(){
    notice('暂时无法读取本地收听记录');
   }
  }
- shelfObserver.disconnect();
- for (const image of main.querySelectorAll('img[data-cover-path]')) {
-  coverObserver.unobserve(image);
-  coverVisibility.unobserve(image);
+ if(home&&!loadedHome){
+  studyCourses=studyCandidates(catalog.series,recentEntries(progress).map(([episodeId,p])=>({...p,episodeId})));
  }
+ const scrolls=new Map();
+ if(home&&document.body.dataset.page==='home'){
+  for(const shelf of main.querySelectorAll('.shelf'))scrolls.set(shelf.previousElementSibling.querySelector('h2').textContent,shelf.scrollLeft);
+ }
+ shelfObserver.disconnect();
+ releaseCovers(main);
  const opened=main.querySelector('.episode-menu:popover-open')?.closest('[data-row]')?.dataset.row;
  main.replaceChildren();
  document.body.dataset.page=type;
@@ -422,24 +617,24 @@ async function render(){
   pageTitle('主页');
   updateCatalogWarning();
   main.append(appNoticeRegion);
-  const ongoing=newCourses(catalog.series).map(course=>{
-   const last=course.episodes.at(-1);
-   return card(course,last?'更新至 '+last.title:'');
-  });
-  const featured=new Map();
-  for(const item of catalog.featured){
-   const course=findSeries(item.seriesId);
-   if(!course||featured.has(course.id))continue;
-   featured.set(course.id,card(course,'',item.title || course.title));
-  }
-  main.append(...[section('新课程',ongoing,'featured'),section('编辑精选',[...featured.values()])].filter(Boolean));
+  const ongoing=home.updates.map(homeUpdate);
+  const picks=home.picks.map(popularCard);
+  main.append(...[studySection(),section('新课程',ongoing,'featured updates'),section('本周热门',picks,'picks')].filter(Boolean));
+  const tiles=[];
   for(const c of catalog.categories){
-   const list=catalog.series.filter(s=>s.categoryId===c.id).slice(0,10);
-   if(list.length)main.append(section(c.name,list.map(s=>card(s,'')),'',route('category',c.id)));
+   const list=catalog.series.filter(s=>s.categoryId===c.id&&s.episodes.length).slice(0,10);
+   if(!list.length)continue;
+   main.append(section(c.name,list.map(s=>card(s,'')),'',route('category',c.id)));
+   tiles.push(categoryTile(c));
+  }
+  if(tiles.length)main.append(section('浏览分类',tiles,'browse'));
+  for(const shelf of main.querySelectorAll('.shelf')){
+   const left=scrolls.get(shelf.previousElementSibling.querySelector('h2').textContent);
+   if(left)shelf.scrollLeft=left;
   }
  }else if(type==='categories'){
   pageTitle('分类');const order=catalog.categoryOrder;const cats=[...catalog.categories].sort((a,b)=>(order.includes(a.id)?order.indexOf(a.id):999)-(order.includes(b.id)?order.indexOf(b.id):999));
-  main.append(el('div',{class:'categories'},cats.map(c=>{const a=el('a',{class:'category',href:route('category',c.id)},icon(icons[categoryIcon(c)]?.material||'menu_book'),el('span',{},c.name));a.style.backgroundColor=categoryColor(c);return a;})));
+  main.append(el('div',{class:'categories'},cats.map(categoryTile)));
  }else if(type==='category'){
   const c=catalog.categories.find(c=>c.id===id);main.append(el('a',{class:'crumb',href:'#categories'},icon('arrow_back'),'分类'));pageTitle(c?.name??'分类');const list=catalog.series.filter(s=>s.categoryId===id);main.append(list.length?el('div',{class:'grid'},list.map(s=>card(s,courseStatus(s)))):empty('暂无课程'));
  }else if(type==='series'){
@@ -456,21 +651,12 @@ async function render(){
    el('p',{class:'album-meta'},el('a',{href:route('category',s.categoryId)},c?.name),
     (s.episodes.length?' · 共 '+s.episodes.length+' 节课':'')+' · '+courseStatus(s)));
   if(s.description)info.append(el('details',{class:'introduction'},el('summary',{},'课程简介'),el('p',{class:'description'},s.description)));
-  const active=current?.s.id===id&&!audio.ended&&!replayable(progress.get(current.e.id))?current.e.id:null;
-  const plan=coursePlan(s.episodes,progress,history,active);
+  const plan=currentPlan(s,history);
   const tools=el('div',{class:'course-tools',role:'group','aria-label':'课程操作'},
    el('button',{'aria-label':'排序','aria-pressed':reverse,title:reverse?'从旧到新排序':'从新到旧排序',onclick:()=>{reverse=!reverse;render();}},icon('swap_vert')),
    el('button',{'aria-label':'分享课程 '+s.title,title:'分享课程',onclick:()=>shareCourse(s)},shareSymbol()));
-  const primary=el('button',{class:'course-play','data-course':s.id,'data-title':plan.title,onclick:()=>{
-   if(!plan.episode)return;
-   if(current?.s.id===id&&!audio.ended&&!failedSource&&!audio.error&&
-      (!audio.paused||current.e.id===plan.episode.id&&!replayable(progress.get(plan.episode.id)))){
-    context='series';toggle();return;
-   }
-   startEpisode(s,plan.episode,'series');
-  }},icon('play_arrow_fill1'),plan.title);
-  primary.disabled=!plan.episode;
-  const favorite=el('button',{'aria-pressed':isFavorite,'aria-label':isFavorite?'取消收藏':'收藏这门课',onclick:()=>toggleFavorite(id)},icon(isFavorite?'bookmark_fill1':'bookmark'));
+  const primary=courseButton(s,()=>history,false,plan);
+  const favorite=el('button',{'aria-pressed':isFavorite,'aria-label':isFavorite?'取消收藏':'收藏',onclick:()=>toggleFavorite(id)},icon(isFavorite?'bookmark_fill1':'bookmark'));
   const toolbar=el('div',{class:'course-toolbar'},
    appLink&&el('a',{class:'course-open-app',href:appLink},'在 App 中打开',openAppSymbol()),tools);
   info.append(el('div',{class:'course-primary'},primary,favorite));
@@ -529,6 +715,12 @@ async function render(){
  if(opened&&type==='series')main.querySelector('[data-row="'+CSS.escape(opened)+'"] .episode-menu')?.showPopover();
  syncPlaybackUI();
 }
+function categoryTile(c){
+ const link=el('a',{class:'category',href:route('category',c.id)},
+  icon(icons[categoryIcon(c)]?.material||'menu_book'),el('span',{},c.name));
+ link.style.backgroundColor=categoryColor(c);
+ return link;
+}
 function categoryHash(id, salt=0){
  let value=0x811c9dc5 ^ salt;
  for(let i=0;i<id.length;i++)value=Math.imul(value^id.charCodeAt(i),0x01000193);
@@ -541,6 +733,7 @@ let clearingCache=false, cacheResult='';
 async function clearCache(){
  if(clearingCache)return;
  clearingCache=true;
+ toneCache.clear();
  updateSettingsFeedback();
  try{
   if(window.caches){
@@ -658,7 +851,7 @@ function save(){
  saveTime=record.modified;
  if(replayable(old)!==replayable(record)){
   syncPlaybackUI();
-  if(getRoute()[0]==='series')render();
+  if(['home','series'].includes(getRoute()[0]))render();
  }
 }
 function play(s,e,ctx='series'){
@@ -785,8 +978,7 @@ function syncPlaybackUI(){const on=!!current&&!audio.paused&&!audio.ended&&!audi
  if(current){
   const done=!!progress.get(current.e.id)?.completed;
   const label=done?'标记为未听完':'标记为已听完';
-  const action=main.querySelector(`[data-row="${current.e.id}"] button.row-action`);
-  if(action){
+  for(const action of main.querySelectorAll(`[data-row="${CSS.escape(current.e.id)}"] button.row-action`)){
    action.setAttribute('aria-pressed',String(done));
    action.setAttribute('aria-label',label+' '+current.e.title);
    action.title=label;
@@ -814,15 +1006,21 @@ function showSeekPosition(position, duration) {
 }
 // 进度直接跟随播放栏的媒体时钟，拖动或切集时不重建按钮、不抢焦点。
 function updateCourseProgress(position,duration){
- const button=main.querySelector('.course-play');
- if(!button)return;
+ for(const button of main.querySelectorAll('.course-play')){
+  if(button.dataset.course===current?.s.id||button.classList.contains('is-progress'))syncCourseButton(button,position,duration);
+ }
+}
+function syncCourseButton(button,position,duration){
  const live=current?.s.id===button.dataset.course&&startedPlaying&&positionReady&&!audio.ended&&
   !audio.error&&!failedSource&&Number.isFinite(position)&&Number.isFinite(duration)&&duration>0&&
   (!audio.paused||!replayable(progress.get(current.e.id)));
  if(!live){
   if(button.classList.contains('is-progress')){
    button.classList.remove('is-progress');
-   button.removeAttribute('aria-label');
+   if(button.idleTitle){
+    button.dataset.title=button.idleTitle();
+    button.setAttribute('aria-label',button.dataset.title+' '+button.dataset.name);
+   }else button.removeAttribute('aria-label');
    button.replaceChildren(icon('play_arrow_fill1'),button.dataset.title);
   }
   return;
@@ -832,8 +1030,8 @@ function updateCourseProgress(position,duration){
   button.replaceChildren(icon('play_arrow_fill1'),el('progress',{max:1,'aria-hidden':'true'}),el('span'));
  }
  const minutes=Math.max(1,Math.ceil((duration-position)/60))+'分钟';
- const label=(audio.paused?'继续收听':'暂停')+'，剩余'+minutes;
- const indicator=!audio.paused && !waiting ? wave.indicator('course') : null;
+ const label=(audio.paused?'继续收听':'暂停')+(button.dataset.name?' '+button.dataset.name:'')+'，剩余'+minutes;
+ const indicator=!audio.paused && !waiting ? wave.indicator(button.dataset.name?'pick':'course') : null;
  if(button.getAttribute('aria-label')!==label || button.firstChild.matches('.course-wave')!==!!indicator){
   button.setAttribute('aria-label',label);
   if(button.firstChild!==indicator)button.firstChild.replaceWith(indicator || icon(audio.paused?'play_arrow_fill1':'pause_fill1'));
@@ -842,6 +1040,7 @@ function updateCourseProgress(position,duration){
  button.querySelector('progress').value=Math.min(1,Math.max(0,position/duration));
 }
 function updateSeek(){
+ homeState();
  if(!current)return;
  const duration=Number.isFinite(audio.duration)?audio.duration:progress.get(current.e.id)?.duration||0;
  const position=positionReady && Number.isFinite(audio.currentTime)?audio.currentTime:pendingPosition;
@@ -879,7 +1078,8 @@ audio.addEventListener('playing',()=>{
   persist(e.id,current.reviewing?'review':'study');
   revealOnPlay=false;
   startedPlaying=true;
-  if(['series','recent'].includes(getRoute()[0]))render();
+  if(getRoute()[0]==='home')refreshStudies(s);
+  else if(['series','recent'].includes(getRoute()[0]))render();
  }
  syncPlaybackUI();
 });
@@ -1012,7 +1212,7 @@ async function reloadLibrary(name){
   favorites=saved;
   if(name==='clear')for(const p of progress.values())p.hidden=true;
   if(rows.length)progress.set(id,rows[0]);
-  if(['favorites','recent','series'].includes(getRoute()[0]))render();
+  if(['home','favorites','recent','series'].includes(getRoute()[0]))render();
   else syncPlaybackUI();
  }catch{notice('暂时无法读取本地资料库');}
 }
