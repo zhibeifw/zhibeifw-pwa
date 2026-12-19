@@ -29,7 +29,8 @@ for key,value in t['_pwa']['downloadButton'].items():
  style=style.replace('{{downloadButton.'+key+'}}',str(value))
 seek=t['component']['playerSeek']
 style=style.replace('{{seekMotion}}', f"{seek['durationMs']}ms cubic-bezier({seek['curveX1']},0,{seek['curveX2']},1)")
-for group, keys in [('playerSeek', ['idleHeight', 'activeHeight', 'timeGap', 'lift']),
+for group, keys in [('homeUpdate', ['coverToTitle', 'metaGap', 'actionsGap', 'timeGap']),
+                    ('playerSeek', ['idleHeight', 'activeHeight', 'timeGap', 'lift']),
                     ('banner', ['height', 'radius', 'paddingH', 'bottomGap']),
                     ('appNotice', ['paddingV', 'actionGap', 'compactPaddingV', 'inlineCloseGap', 'controlSize', 'closeIconSize'])]:
  for key in keys:
@@ -47,7 +48,7 @@ for prefix,values in [('webPlay',play),('desktopPlay',t['component']['seriesHead
   if key=='fontWeight': css_value=str(value)
   if key=='lineHeight': css_value=f"{value/values['fontSize']:.6g}"
   style=style.replace('{{'+prefix+'.'+key+'}}',css_value)
-for role in ['seriesCompletion','bannerText', 'bannerAction', 'appNoticeText', 'appNoticeAction']:
+for role in ['listRowTitle', 'homeUpdateMeta', 'seriesCompletion','bannerText', 'bannerAction', 'appNoticeText', 'appNoticeAction']:
  font=t['font']['style'][role]
  for key,value in {'size':f"{font['size']/16:g}rem", 'weight':str(font['weight']),
                    'lineHeight':f"{font['lineHeight']/font['size']:g}"}.items():

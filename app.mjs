@@ -468,7 +468,9 @@ function homeUpdate(s){
  return el('article',{class:'update-card','data-row':e.id},
   el('a',{class:'update-art',href,'aria-label':'前往课程 '+s.title},cover(s)),
   el('div',{class:'update-info'},
-   el('a',{href},el('strong',{},s.title),el('small',{},when?e.title+' · '+when:e.title)),
+   el('a',{href},el('span',{class:'update-heading'},el('strong',{title:s.title},s.title),
+    when?el('time',{datetime:new Date(s.updatedAt*1000).toISOString()},when):null),
+    el('small',{},e.title)),
    el('div',{class:'update-actions'},homePlay(s,e),...episodeActions(s,e))));
 }
 function homeResume({course:s,episode:e,count}){
@@ -1007,15 +1009,25 @@ function showSeekPosition(position, duration) {
 // 进度直接跟随播放栏的媒体时钟，拖动或切集时不重建按钮、不抢焦点。
 function updateCourseProgress(position,duration){
  for(const button of main.querySelectorAll('.course-play')){
-  if(button.dataset.course===current?.s.id||button.classList.contains('is-progress'))syncCourseButton(button,position,duration);
+  if(button.dataset.course===current?.s.id||button.classList.contains('is-progress')||button.firstChild.matches('.loading'))syncCourseButton(button,position,duration);
  }
 }
 function syncCourseButton(button,position,duration){
+ const loading=current?.s.id===button.dataset.course&&waiting&&!audio.paused&&!audio.ended&&!audio.error&&!failedSource;
+ const spinning=button.firstChild.matches('.loading');
+ if(loading){
+  // 首次加载还没有时长。再次缓冲时只替换声波，保留已有进度。
+  if(!spinning){
+   button.firstChild.replaceWith(el('span',{class:'loading','aria-hidden':'true'}));
+   button.setAttribute('aria-label','正在加载，点按暂停'+(button.dataset.name?' '+button.dataset.name:''));
+  }
+  return;
+ }
  const live=current?.s.id===button.dataset.course&&startedPlaying&&positionReady&&!audio.ended&&
   !audio.error&&!failedSource&&Number.isFinite(position)&&Number.isFinite(duration)&&duration>0&&
   (!audio.paused||!replayable(progress.get(current.e.id)));
  if(!live){
-  if(button.classList.contains('is-progress')){
+  if(spinning||button.classList.contains('is-progress')){
    button.classList.remove('is-progress');
    if(button.idleTitle){
     button.dataset.title=button.idleTitle();

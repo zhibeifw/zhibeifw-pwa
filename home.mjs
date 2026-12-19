@@ -62,11 +62,14 @@ export async function homeHistory(catalog,{updates,picks}){
 }
 
 export function updateTime(seconds,now=Math.floor(Date.now()/1000)){
- if(!seconds||seconds>now)return '';
+ if(!Number.isFinite(seconds)||seconds<=0||seconds>now)return '';
  const elapsed=now-seconds;
  if(elapsed<60)return '刚刚';
- if(elapsed<3600)return Math.floor(elapsed/60)+' 分钟前';
- if(elapsed<86400)return Math.floor(elapsed/3600)+' 小时前';
- if(elapsed<604800)return Math.floor(elapsed/86400)+' 天前';
- return new Date(seconds*1000).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'});
+ if(elapsed<3600)return Math.floor(elapsed/60)+'分钟前';
+ if(elapsed<86400)return Math.floor(elapsed/3600)+'小时前';
+ const days=Math.floor(elapsed/86400);
+ if(days<=7)return days+'天前';
+ if(days<=28)return Math.floor(days/7)+'周前';
+ if(days<365)return Math.max(1,Math.floor(days/30))+'个月前';
+ return Math.floor(days/365)+'年前';
 }

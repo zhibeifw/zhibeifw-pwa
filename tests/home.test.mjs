@@ -53,6 +53,15 @@ test('更新时间使用真实秒值，缺失和未来不虚构日期',()=>{
  const now=1800000000;
  assert.equal(updateTime(0,now),'');
  assert.equal(updateTime(now+60,now),'');
- assert.equal(updateTime(now-7200,now),'2 小时前');
- assert.equal(updateTime(now-3*86400,now),'3 天前');
+ assert.equal(updateTime(now-7200,now),'2小时前');
+ assert.equal(updateTime(-1,now),'');
+ assert.equal(updateTime(now-59,now),'刚刚');
+ assert.equal(updateTime(now-60,now),'1分钟前');
+ for(const [days,label] of [
+  [1,'1天前'], [7,'7天前'], [8,'1周前'], [13,'1周前'], [14,'2周前'],
+  [15,'2周前'], [20,'2周前'], [21,'3周前'], [22,'3周前'], [27,'3周前'], [28,'4周前'],
+  [29,'1个月前'], [30,'1个月前'], [59,'1个月前'], [60,'2个月前'],
+  [90,'3个月前'], [360,'12个月前'], [361,'12个月前'], [364,'12个月前'], [365,'1年前'],
+  [729,'1年前'], [730,'2年前'], [1095,'3年前']
+ ])assert.equal(updateTime(now-days*86400,now),label,days+' 天');
 });

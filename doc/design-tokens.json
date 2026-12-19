@@ -154,7 +154,7 @@
     "_来源": "PRD 10.4；字号随系统字体缩放，高度用最小高度、不写死",
     "style": {
       "seriesPlay": {
-        "size": 20,
+        "size": 17.6,
         "weight": 600,
         "lineHeight": 24
       },
@@ -177,6 +177,26 @@
         "size": 17,
         "weight": 600,
         "lineHeight": 22
+      },
+      "homeHeading": {
+        "size": 18,
+        "weight": 600,
+        "lineHeight": 24
+      },
+      "homeMeta": {
+        "size": 12,
+        "weight": 500,
+        "lineHeight": 16
+      },
+      "homeUpdateMeta": {
+        "size": 14,
+        "weight": 400,
+        "lineHeight": 19
+      },
+      "homeHotPlay": {
+        "size": 16,
+        "weight": 600,
+        "lineHeight": 21
       },
       "listRowTitle": {
         "size": 17,
@@ -368,6 +388,7 @@
   },
   "menu": {
     "_来源": "PRD 10.6 N",
+    "_appearance": "首页继续播放、新课程、本周热门展开后的菜单复用课程列表的图标、文字和颜色。系统菜单跟随原生外观，其他菜单使用 labelPrimary，删除使用系统破坏性样式或 danger。卡片底色和更多按钮颜色只影响卡片本身。",
     "iconSize": 22
   },
   "ratePicker": {
@@ -406,6 +427,27 @@
     "androidElevation": 3
   },
   "component": {
+    "homePlayback": {
+      "studyHeight": 28,
+      "updateHeight": 34,
+      "hotHeight": 38,
+      "hotAlpha": 0.19,
+      "tvScale": 2,
+      "tvButtonGap": 10,
+      "progressWidth": 22
+    },
+    "homeUpdate": {
+      "_layout": "完整封面下首行左侧课名、右侧相对更新时间。第二行仅显示最新集名。第三行播放靠左、更多靠右。各行按封面宽度对齐。",
+      "_title": "listRowTitle，labelPrimary。优先保留时间，按剩余宽度单行尾部省略，不按字数截断。完整课名用于读屏和课程页。",
+      "_metadata": "时间和集名均用 homeUpdateMeta、labelSecondary。无有效更新时间时隐藏时间，课名使用全宽。",
+      "_relativeTime": "按 updatedAt 距今已满的时长计算。未满 1 分钟显示刚刚，未满 1 小时显示 N分钟前，未满 1 天显示 N小时前。1～7 天显示 N天前，8～28 天按完整 7 天显示 N周前，29～364 天每满 30 天计 1 个月，至少 1 个月，365 天起按完整 365 天显示 N年前。",
+      "_episodeActions": "继续播放和新课程只外露播放与更多。继续播放两键相邻。支持离线的端在更多中先放单集下载操作，再列听完标记和分享本集。无下载能力的端略去下载组。",
+      "titleLines": 1,
+      "timeGap": 8,
+      "coverToTitle": 8,
+      "metaGap": 2,
+      "actionsGap": 2
+    },
     "_来源": "PRD 10.6 各组件的尺寸（原生版开工时从 PRD 文字规格补入；以前散在组件代码里）",
     "pageTitle": {
       "topGap": 8,
@@ -486,6 +528,22 @@
       "paddingV": 14,
       "actionsTop": 8
     },
+    "episodeShare": {
+      "_layout": "适用于提供单集分享设置窗口的端。两键放在可滚动内容下方，键盘打开时仍能取消。使用原生控件，随字号增高，不给文字重复叠加最小高度。触控尺寸遵循各端最小点击区域。",
+      "actionOrder": [
+        "cancel",
+        "share"
+      ],
+      "buttonShape": "capsule",
+      "equalWidth": true,
+      "equalHeight": true,
+      "cancelStyle": "secondary",
+      "cancelForeground": "labelPrimary",
+      "shareStyle": "prominent",
+      "shareBackground": "labelPrimary",
+      "shareForeground": "background",
+      "useDynamicType": true
+    },
     "episodeRow": {
       "_actionOrder": "单集行有多个辅助操作时使用更多菜单。菜单中听完标记在分享之前，焦点同序。仅一个操作时直接显示，其他操作保留各列表原有位置。",
       "moreMenuMinActions": 2,
@@ -520,6 +578,12 @@
     "seriesHeader": {
       "_actions": "课程级操作与单集操作分开。只呈现本平台已支持的操作，电视顺序包含主按钮和收藏。",
       "courseTools": {
+        "sortIcon": {
+          "_layout": "同一设备和字号下，切换排序保持图标外径、箭头尺寸、中心、点击范围和相邻按钮位置不变。iPhone 和 iPad 采用系统圆形双箭头的描边与填充变体。电视保留正序双箭头、倒序实心圆双箭头，手表保留文字菜单。",
+          "stableBounds": true,
+          "ascendingStyle": "circleOutline",
+          "descendingStyle": "circleFilled"
+        },
         "defaultPlacement": "topTrailing",
         "buttonShape": "capsuleGroup",
         "minTarget": 44,
@@ -544,6 +608,7 @@
       "watchPrimaryOrder": ["play", "favorite"],
       "watchActionOrder": ["sort", "download", "shareCourse", "category"],
       "playButton": {
+        "_loading": "课程主播放键只跟随本课程当前单集的加载状态，与单集行和播放栏同步。首次加载时在播放图标原位显示加载动画，保留标题。中途缓冲时仅替换声波，保留已有进度和剩余时间。加载时再次点按可暂停。播放、暂停、失败或切换课程后立即结束原加载动画。",
         "_layout": "课程主键原地播放。待机图文居中，播放时加宽，依次排列声波、进度、剩余分钟。相邻圆按钮直径与主按钮等高，手表播放时用声波、暂停时用播放三角，旁边只显示剩余分钟。空间界面按高度等比换算。辅助字号优先容纳文字。",
         "width": 188,
         "height": 48,
@@ -552,6 +617,8 @@
         "iconHeight": 19,
         "iconGap": 10,
         "progressGap": 13,
+        "_referenceFontSize": "手机和平板主按钮文字从 20 缩小 12% 至 17.6。进度态图标与其他设备的尺寸换算沿用原基准，不跟随这次文字调整。",
+        "referenceFontSize": 20,
         "progressIconWidth": 24,
         "compactWidth": 140,
         "progressWidth": 70,

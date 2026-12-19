@@ -97,6 +97,31 @@ async function verifyHome(page){
   const bounds=selector=>page.locator(selector).evaluateAll(nodes=>nodes.map(n=>{
    const {x,width,height}=n.getBoundingClientRect();return {x,width,height};
   }));
+  const rows=await page.locator('.update-card').evaluateAll(cards=>cards.map(card=>{
+   const title=card.querySelector('.update-info strong');
+   const meta=card.querySelector('.update-info small').getBoundingClientRect();
+   const actions=card.querySelector('.update-actions').getBoundingClientRect();
+   return getComputedStyle(title).whiteSpace==='nowrap' &&
+    title.getBoundingClientRect().bottom<=meta.top && meta.bottom<=actions.top &&
+    Math.abs(actions.left-title.getBoundingClientRect().left)<1;
+  }));
+  assert.ok(rows.length && rows.every(Boolean),'新课程标题、集数及操作纵向排列 '+width);
+  const longTitle=page.locator('.updates [data-row=track1]');
+  assert.equal(await longTitle.locator('time').innerText(),'2个月前');
+  assert.equal(await page.locator('.updates [data-row=other1] time').innerText(),'2周前');
+  assert.equal(await page.locator('.updates time').count(),2);
+  assert.ok(await longTitle.evaluate(card=>{
+   const title=card.querySelector('strong'),time=card.querySelector('time');
+   const edge=card.getBoundingClientRect().right;
+   const meta=card.querySelector('.update-info small');
+   return getComputedStyle(title).fontSize==='17px' && getComputedStyle(time).fontSize==='14px' &&
+    getComputedStyle(meta).color===getComputedStyle(time).color &&
+    title.scrollWidth>title.clientWidth && getComputedStyle(title).textOverflow==='ellipsis' &&
+    time.scrollWidth<=time.clientWidth && title.getBoundingClientRect().right<time.getBoundingClientRect().left &&
+    time.getBoundingClientRect().top<title.getBoundingClientRect().bottom &&
+    Math.abs(time.getBoundingClientRect().right-edge)<1 &&
+    Math.abs(card.querySelector('.episode-options').getBoundingClientRect().right-edge)<1;
+  }),'长课名尾部省略，更新时间和更多靠右 '+width);
   const covers=await bounds('.shelf .card .cover');
   assert.deepEqual(await bounds('.browse .category'),covers.slice(0,2));
   if(width>=1260){
@@ -104,6 +129,17 @@ async function verifyHome(page){
     const items=(await bounds(selector)).slice(0,10);
     assert.equal(items.filter(r=>r.x+r.width<=width+1).length,expected);
    }
+  }
+ }
+ for(const colorScheme of ['dark','light']){
+  await page.emulateMedia({colorScheme});
+  for(const section of ['.updates','.picks']){
+   await page.locator(section+' .episode-options').first().click();
+   const colors=await page.locator(section+' :popover-open button').evaluateAll(buttons=>
+    buttons.map(button=>[getComputedStyle(button).color,getComputedStyle(button.querySelector('i,svg')).color]));
+   const expected=colorScheme==='dark'?'rgb(255, 255, 255)':'rgb(0, 0, 0)';
+   assert.deepEqual(colors,[[expected,expected],[expected,expected]]);
+   await page.keyboard.press('Escape');
   }
  }
  await tiles.last().click();
@@ -213,7 +249,9 @@ async function verifyHome(page){
 async function run(browser,checkGaps=false,checkHome=false){
  const data=structuredClone(raw);
  if(checkHome){
-  for(let i=1;i<=11;i++)data.categories[0].series.push({...other,id:'study'+i,title:'续播课程'+i,
+  data.categories[0].series[1].updatedAt=Math.floor(Date.now()/1000)-14*86400;
+  for(let i=1;i<=11;i++)data.categories[0].series.push({...other,id:'study'+i,title:i===1?'长课程名称'.repeat(16):'续播课程'+i,
+   updatedAt:i===1?Math.floor(Date.now()/1000)-60*86400:0,
    episodes:[{...other.episodes[0],id:'track'+i}]});
   data.featured=data.categories[0].series.map(s=>({seriesId:s.id,title:s.title}));
   data.categories.push({id:'empty',name:'暂无内容',series:[]},
@@ -375,6 +413,15 @@ async function run(browser,checkGaps=false,checkHome=false){
  assert.equal(await primary.textContent(),'2分钟');
  assert.equal(await primary.getAttribute('aria-label'),'暂停，剩余2分钟');
  assert.equal(await wave.locator('span').count(),4);
+ // 缓冲时三个入口同步加载，保留主键已有进度，恢复时继续显示声波。
+ await page.evaluate(()=>audio.dispatchEvent(new Event('waiting')));
+ assert.equal(await primary.locator('.loading').count(),1);
+ assert.equal(await page.locator('#toggle .loading').count(),1);
+ assert.equal(await page.locator('[data-episode="e5"] > .loading').count(),1);
+ assert.equal(await primary.locator('progress').count(),1);
+ assert.equal(await primary.getAttribute('aria-label'),'正在加载，点按暂停');
+ await page.evaluate(()=>audio.dispatchEvent(new Event('playing')));
+ await checkPlaying('e5');
  const liveSize=await primary.boundingBox();
  assert.deepEqual([liveSize.width,liveSize.height],[190,36]);
  await page.emulateMedia({reducedMotion:'reduce'});
