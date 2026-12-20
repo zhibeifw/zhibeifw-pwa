@@ -198,14 +198,58 @@ const courseStatus=s=>s.status==='completed'?'已完结':'更新中';
 function card(s, detail, title=s.title){
  return el('a',{class:'card',href:route('series',s.id)},cover(s),el('strong',{},title),detail?el('small',{},detail):null);
 }
+// 鼠标按住封面横拖时滚动整行。触屏、触控板和键盘仍走浏览器原生滚动。
+function enableShelfDrag(shelf){
+ let press=null,dragged=false;
+ shelf.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary || e.button!==0)return;
+  dragged=false;
+  if(e.pointerType!=='mouse'){
+   shelf.classList.remove('mouse-scroll');
+   return;
+  }
+  if(shelf.scrollWidth<=shelf.clientWidth+1 || e.target.closest('button,input,[popover]'))return;
+  press={id:e.pointerId,x:e.clientX,y:e.clientY,left:shelf.scrollLeft};
+  e.target.setPointerCapture(e.pointerId);
+ });
+ shelf.addEventListener('dragstart',e=>{if(press)e.preventDefault();});
+ shelf.addEventListener('pointermove',e=>{
+  if(press?.id!==e.pointerId || !(e.buttons&1))return;
+  const dx=e.clientX-press.x;
+  if(!dragged){
+   if(Math.abs(dx)<6 || Math.abs(dx)<=Math.abs(e.clientY-press.y))return;
+   dragged=true;
+   // 松手后也不吸附回原卡片，下一次触摸时再恢复吸附。
+   shelf.classList.add('dragging','mouse-scroll');
+  }
+  shelf.scrollLeft=press.left-dx;
+ });
+ function release(e){
+  if(press?.id!==e.pointerId)return;
+  press=null;
+  shelf.classList.remove('dragging');
+ }
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])shelf.addEventListener(event,release);
+ // 拖动松手也可能触发链接的 click。键盘激活的 detail 为 0，始终放行。
+ shelf.addEventListener('click',e=>{
+  if(!dragged || !e.detail)return;
+  dragged=false;
+  e.preventDefault();
+  e.stopPropagation();
+ },true);
+}
 function section(name,items,layout='',href){
  if(!items.length)return null;
  const shelf=el('div',{class:'shelf '+layout},items);
+ enableShelfDrag(shelf);
  const heading=href?el('a',{class:'section-link',href},name,icon('chevron_right')):name;
  const controls=el('div',{class:'shelf-controls',hidden:true});
- for(const [direction,label] of [[-1,'上一组'],[1,'下一组']]){
-  controls.append(el('button',{'aria-label':name+'，'+label,onclick:()=>{
-   shelf.scrollBy({left:direction*(shelf.clientWidth+parseFloat(getComputedStyle(shelf).columnGap)),
+ for(const [direction,label] of [[-1,'向左翻页'],[1,'向右翻页']]){
+  controls.append(el('button',{'aria-label':name+'，'+label,title:label,onclick:()=>{
+   const gap=parseFloat(getComputedStyle(shelf).columnGap);
+   const step=shelf.firstElementChild.getBoundingClientRect().width+gap;
+   const count=Math.max(1,Math.floor((shelf.clientWidth+gap+1)/step));
+   shelf.scrollBy({left:direction*count*step,
     behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }},icon('chevron_right')));
  }

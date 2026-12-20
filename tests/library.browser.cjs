@@ -77,6 +77,39 @@ async function verifyUpgrade(page){
  assert.deepEqual(result,[true,2,1,'c',25,44]);
  console.log('upgrade rollback ok');
 }
+async function verifyShelfNavigation(page){
+ const shelf=page.locator('.updates');
+ const left=page.getByRole('button',{name:'新课程，向左翻页'});
+ const right=page.getByRole('button',{name:'新课程，向右翻页'});
+ const home=page.url();
+ await page.emulateMedia({reducedMotion:'reduce'});
+ for(const width of [600,1280]){
+  await page.setViewportSize({width,height:960});
+  await right.waitFor();
+  assert.ok(await left.isDisabled());
+  await right.click();
+  await page.waitForFunction(()=>document.querySelector('.updates').scrollLeft>0);
+  await left.click();
+  await page.waitForFunction(()=>document.querySelector('.updates').scrollLeft===0);
+  const box=await shelf.locator('.update-art').first().boundingBox();
+  const x=box.x+box.width*.7,y=box.y+box.height/2;
+  for(const delta of [-72,72]){
+   const start=await shelf.evaluate(n=>n.scrollLeft);
+   await page.mouse.move(x,y);
+   await page.mouse.down();
+   await page.mouse.move(x+delta,y,{steps:10});
+   await page.mouse.up();
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+   assert.equal(page.url(),home,'横拖松手仍停留在首页');
+   assert.ok(Math.abs(await shelf.evaluate(n=>n.scrollLeft)-start+delta)<2,'短距离横拖不弹回');
+   assert.equal(await page.locator('.picks').evaluate(n=>n.scrollLeft),0);
+  }
+ }
+ await page.setViewportSize({width:1920,height:960});
+ await page.locator('section:has(.browse) .shelf-controls').waitFor({state:'hidden'});
+ await page.emulateMedia({reducedMotion:'no-preference'});
+}
+
 async function verifyHome(page){
  await page.goto(url);
  const count=async n=>{
@@ -131,6 +164,7 @@ async function verifyHome(page){
    }
   }
  }
+ await verifyShelfNavigation(page);
  for(const colorScheme of ['dark','light']){
   await page.emulateMedia({colorScheme});
   for(const section of ['.updates','.picks']){
