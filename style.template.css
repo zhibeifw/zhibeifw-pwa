@@ -161,6 +161,25 @@ small,.muted{color:var(--quiet)}
 .empty>i{width:{{size38px}};height:{{size38px}};margin-bottom:{{size12px}}}.empty h2{color:var(--ink)}.empty p{margin-top:{{size4px}}}
 .settings{max-width:{{size760px}}}.setting-group{margin-bottom:{{size32px}}}.setting-group h2{margin-bottom:{{size10px}}}
 .setting-row{display:flex;width:100%;gap:{{size10px}};align-items:center;text-align:left;padding:{{size14px}} {{size4px}};border-radius:0;border-bottom:{{size1px}} solid var(--rule)}
+label.setting-row:has(input[role=switch]:enabled){cursor:pointer}
+.setting-row input[role=switch]{margin:0 0 0 auto;flex:none;cursor:inherit;accent-color:var(--accent)}
+/* 不支持原生 switch 的浏览器保留 input 的键盘、读屏和表单行为。 */
+.setting-row input[role=switch]:not([switch]){
+ appearance:none;width:{{size44px}};height:{{size26px}};padding:{{size3px}};border:0;border-radius:{{size999px}};
+ background:color-mix(in srgb,var(--ink) 32%,var(--surface));display:flex;align-items:center;
+}
+.setting-row input[role=switch]:not([switch])::before{content:"";width:{{size20px}};height:{{size20px}};border-radius:50%;background:white}
+.setting-row input[role=switch]:not([switch]):checked{background:var(--accent)}
+.setting-row input[role=switch]:not([switch]):checked::before{transform:translateX({{size18px}})}
+.setting-row input[role=switch]:not([switch]):disabled{opacity:.5}
+@media(prefers-reduced-motion:no-preference){
+ .setting-row input[role=switch]:not([switch])::before{transition:transform {{seekMotion}}}
+}
+@media(forced-colors:active){
+ .setting-row input[role=switch]:not([switch]){forced-color-adjust:none;background:ButtonText}
+ .setting-row input[role=switch]:not([switch]):checked{background:Highlight}
+ .setting-row input[role=switch]:not([switch])::before{background:ButtonFace}
+}
 .setting-row .muted{margin-left:auto;font-size:{{size_85rem}}}.signature{color:var(--quiet);text-align:center}
 .danger,.page-head .danger{color:var(--danger)}
 #player{

@@ -77,6 +77,42 @@ async function verifyUpgrade(page){
  assert.deepEqual(result,[true,2,1,'c',25,44]);
  console.log('upgrade rollback ok');
 }
+async function verifyCourseSidebar(page){
+ const selected=()=>page.locator('#sidebar [aria-current="page"]').evaluateAll(links=>links.map(a=>a.dataset.nav));
+ const nav=name=>page.locator('#sidebar [data-nav="'+name+'"]').click();
+ const open=async selector=>{
+  await page.locator(selector).first().click();
+  await page.locator('.series-info').waitFor();
+  return selected();
+ };
+ await nav('home');
+ const home=await open('.updates .update-art[href="#series/series"]');
+ await nav('favorites');
+ const favorites=await open('main a.card[href="#series/series"]');
+ await page.goBack();
+ await page.locator('body[data-page=favorites]').waitFor();
+ await page.goBack();
+ await page.locator('.series-info').waitFor();
+ const back=await selected();
+ await page.goForward();
+ await page.locator('body[data-page=favorites]').waitFor();
+ await page.goForward();
+ await page.locator('.series-info').waitFor();
+ const forward=await selected();
+ await page.reload();
+ await page.locator('.series-info').waitFor();
+ const reloaded=await selected();
+ await nav('recent');
+ const recent=await open('.recent-row a.row-action[href="#series/series"]');
+ await page.locator('.album-meta a').click();
+ const category=await open('main a.card[href="#series/series"]');
+ assert.deepEqual({home,favorites,back,forward,reloaded,recent,category},{
+  home:['home'],favorites:['favorites'],back:['home'],forward:['favorites'],
+  reloaded:['favorites'],recent:['recent'],category:['categories']
+ });
+ console.log('course sidebar navigation ok');
+}
+
 async function verifyShelfNavigation(page){
  const shelf=page.locator('.updates');
  const left=page.getByRole('button',{name:'新课程，向左翻页'});
@@ -342,6 +378,7 @@ async function run(browser,checkGaps=false,checkHome=false){
  };
  await page.goto(url+'#series/series');
  await waitFav(page,true);
+ assert.equal(await page.locator('#sidebar [aria-current=page]').getAttribute('data-nav'),'home');
  await waitMark(page,31,true);
  assert.deepEqual(await page.locator('.course-play').evaluate(button=>{
   const {width,height,x,y}=button.getBoundingClientRect(),style=getComputedStyle(button);
@@ -396,6 +433,7 @@ async function run(browser,checkGaps=false,checkHome=false){
  await go(page,'series/series');
  await waitFav(page,true);
  console.log('migration ok');
+ if(!checkGaps)await verifyCourseSidebar(page);
  const tab=await context.newPage();
  await tab.goto(url+'#series/series');
  await waitFav(tab,true);
@@ -416,6 +454,7 @@ async function run(browser,checkGaps=false,checkHome=false){
  await field.press('Enter');
  await page.locator('main a.card[href="#series/series"]').click();
  await page.locator('[data-episode=e5]').waitFor();
+ assert.equal(await page.locator('#sidebar [aria-current=page]').getAttribute('data-nav'),'search');
  console.log('sidebar search ok');
  await page.locator('[data-episode=e5]').click();
  await page.waitForFunction(()=>!audio.paused && audio.currentTime>0.01);
@@ -567,6 +606,18 @@ async function run(browser,checkGaps=false,checkHome=false){
  assert.ok(states[3][1]>=25);
  console.log('clear all >500 ok');
  await go(page,'about');
+ const balance=page.locator('#audio-balance'),voice=page.locator('#audio-voice');
+ assert.equal(await balance.isChecked(),false);
+ assert.equal(await page.getByRole('switch',{name:'音量均衡'}).count(),1);
+ const box=await balance.boundingBox();
+ assert.ok(box.width>box.height,'音量均衡显示为滑动开关');
+ await balance.press('Space');
+ assert.equal(await balance.isChecked(),true);
+ await balance.press('Space');
+ assert.equal(await balance.isChecked(),false);
+ assert.equal(await voice.count(),0);
+ await balance.check();
+ await page.evaluate(()=>localStorage.setItem('zbfw.pwa.audio.voice','true'));
  await page.locator('#clear-cache').click();
  await page.getByText('已清除',{exact:true}).waitFor();
  await page.evaluate(async()=>{
@@ -582,6 +633,9 @@ async function run(browser,checkGaps=false,checkHome=false){
  await context.setOffline(true);
  await page.goto(url+'?offline#about',{waitUntil:'domcontentloaded'});
  await page.locator('#clear-cache').waitFor();
+ assert.equal(await balance.isChecked(),true);
+ assert.equal(await voice.count(),0);
+ await balance.uncheck();
  await go(page,'series/series');
  await waitFav(page,false);
  await waitMark(page,5,true);

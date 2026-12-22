@@ -14,6 +14,8 @@ if(siteDomain){
 }
 $('#copyright-year').textContent=new Date().getFullYear();
 const wave=courseWaveform(audio,syncPlaybackUI);
+let balanceAudio=read('audio.balance',false)===true;
+wave.configure(balanceAudio);
 const seekInput = $('#seek');
 const playerDetails = seekInput.closest('.player-details');
 const sleepButton = $('#sleep');
@@ -606,6 +608,16 @@ function releaseCovers(root){
   coverVisibility.unobserve(image);
  }
 }
+function sidebarSection(type){
+ if(type==='category')return 'categories';
+ if(type!=='series')return type;
+ // 同一门课可以从不同栏目进入。来源随当前历史条目保存，不写进分享链接。
+ if(history.state?.seriesSection)return history.state.seriesSection;
+ const section=$('#sidebar [data-nav][aria-current="page"]')?.dataset.nav??'home';
+ history.replaceState({...history.state,seriesSection:section},'');
+ return section;
+}
+
 let renderVersion=0;
 async function render(){
  const [type,id]=getRoute();
@@ -617,8 +629,9 @@ async function render(){
  else sidebarApp.removeAttribute('href');
  if(!catalog)return;
  const revision=++renderVersion;
+ const activeSection=sidebarSection(type);
  const home=type==='home'?homeSelection(catalog):null;
- let entries,history,loadedHome;
+ let entries,savedPosition,loadedHome;
  // 只载入当前页面需要的记录，主页无需读取整个收听历史。
  if(!memoryOnly && ['home','series','recent','favorites'].includes(type)){
   try{
@@ -633,7 +646,7 @@ async function render(){
     rows=await recentProgress();
     entries=rows.map(row=>[row.episodeId,row]);
    }else if(type==='series'){
-    history=await loadSeriesPosition(id);
+    savedPosition=await loadSeriesPosition(id);
     rows=course?await episodeProgress(course.episodes.map(e=>e.id)):await seriesHistory(id);
    }else{
     const missing=[...favorites].filter(([key,f])=>!f.title&&!findSeries(key));
@@ -658,7 +671,7 @@ async function render(){
  const opened=main.querySelector('.episode-menu:popover-open')?.closest('[data-row]')?.dataset.row;
  main.replaceChildren();
  document.body.dataset.page=type;
- for(const a of document.querySelectorAll('[data-nav]')){if(a.dataset.nav===(type==='category'||type==='series'?'categories':type))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
+ for(const a of document.querySelectorAll('[data-nav]')){if(a.dataset.nav===activeSection)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
  if(type==='home'){
   pageTitle('主页');
   updateCatalogWarning();
@@ -697,11 +710,11 @@ async function render(){
    el('p',{class:'album-meta'},el('a',{href:route('category',s.categoryId)},c?.name),
     (s.episodes.length?' · 共 '+s.episodes.length+' 节课':'')+' · '+courseStatus(s)));
   if(s.description)info.append(el('details',{class:'introduction'},el('summary',{},'课程简介'),el('p',{class:'description'},s.description)));
-  const plan=currentPlan(s,history);
+  const plan=currentPlan(s,savedPosition);
   const tools=el('div',{class:'course-tools',role:'group','aria-label':'课程操作'},
    el('button',{'aria-label':'排序','aria-pressed':reverse,title:reverse?'从旧到新排序':'从新到旧排序',onclick:()=>{reverse=!reverse;render();}},icon('swap_vert')),
    el('button',{'aria-label':'分享课程 '+s.title,title:'分享课程',onclick:()=>shareCourse(s)},shareSymbol()));
-  const primary=courseButton(s,()=>history,false,plan);
+  const primary=courseButton(s,()=>savedPosition,false,plan);
   const favorite=el('button',{'aria-pressed':isFavorite,'aria-label':isFavorite?'取消收藏':'收藏',onclick:()=>toggleFavorite(id)},icon(isFavorite?'bookmark_fill1':'bookmark'));
   const toolbar=el('div',{class:'course-toolbar'},
    appLink&&el('a',{class:'course-open-app',href:appLink},'在 App 中打开',openAppSymbol()),tools);
@@ -791,10 +804,23 @@ async function clearCache(){
  }catch{cacheResult='清除失败';}
  finally{clearingCache=false;updateSettingsFeedback();}
 }
+function balanceOption(){
+ const input=el('input',{type:'checkbox',role:'switch',id:'audio-balance'});
+ if('switch' in input)input.switch=true;
+ input.checked=balanceAudio;
+ input.disabled=!window.AudioContext;
+ input.addEventListener('change',()=>{
+  balanceAudio=input.checked;
+  write('audio.balance',balanceAudio);
+  wave.configure(balanceAudio);
+ });
+ return el('label',{class:'setting-row'},icon('music_note'),'音量均衡',input);
+}
 function renderAbout(){
  pageTitle('关于');const settings=el('div',{class:'settings'});
  const group=(name,rows)=>el('section',{class:'setting-group'},el('h2',{},name),rows);
  settings.append(group('设置',[
+  balanceOption(),
   el('button',{id:'clear-cache',class:'setting-row',onclick:clearCache},icon('delete'),'清除缓存',
     el('span',{class:'muted','aria-live':'polite'},clearingCache?'正在清除…':cacheResult)),
   el('button',{id:'check-route',class:'setting-row',onclick:checkRoute},icon('refresh'),'刷新网络线路',

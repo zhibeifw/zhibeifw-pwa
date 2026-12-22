@@ -1,3 +1,4 @@
+import {listeningOutput} from './listening.mjs';
 import {waveform} from './assets/design.mjs';
 
 // AnalyserNode 使用 Blackman 窗。补偿窗函数平均功率和单边频谱，和原生端的 2/N 归一化保持一致。
@@ -16,7 +17,13 @@ export function spectrumLevels(bins,sampleRate){
 
 export function courseWaveform(audio,refresh){
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
- let context,analyser,bins,frame,disabled=false;
+ let context,analyser,bins,frame,disabled=false,output;
+ let balance=false;
+ function configure(level){
+  balance=level;
+  if(output)output(balance);
+  else if(!audio.paused && balance)start();
+ }
  // 主键与当前单集可以同时出现。共用一次频谱采样，离开视口后停止绘制。
  const visible=new Set();
  const observer=new IntersectionObserver(entries=>{
@@ -54,7 +61,15 @@ export function courseWaveform(audio,refresh){
     meter.smoothingTimeConstant=0;
     bins=new Float32Array(meter.frequencyBinCount);
     const source=context.createMediaElementSource(audio);
-    source.connect(context.destination);
+    try{
+     output=listeningOutput(context,source);
+     output(balance);
+    }catch{
+     // 音效不可用时，保留原声和频谱。
+     output=null;
+     source.disconnect();
+     source.connect(context.destination);
+    }
     source.connect(meter);
     analyser=meter;
    }catch{disabled=true;}
@@ -62,7 +77,7 @@ export function courseWaveform(audio,refresh){
   refresh();
  }
  function start(){
-  if(!context && (disabled || reduced.matches || !window.AudioContext))return;
+  if(!context && (disabled || (reduced.matches && !balance) || !window.AudioContext))return;
   try{
    if(!context){
     context=new AudioContext();
@@ -76,5 +91,5 @@ export function courseWaveform(audio,refresh){
   if(!reduced.matches && !audio.paused)start();
   refresh();
  });
- return {start,indicator:slot=>analyser && context.state==='running' && !reduced.matches?marks[slot]:null};
+ return {start,configure,indicator:slot=>analyser && context.state==='running' && !reduced.matches?marks[slot]:null};
 }
