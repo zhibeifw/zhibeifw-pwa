@@ -30,6 +30,7 @@ for key,value in t['_pwa']['downloadButton'].items():
 seek=t['component']['playerSeek']
 style=style.replace('{{seekMotion}}', f"{seek['durationMs']}ms cubic-bezier({seek['curveX1']},0,{seek['curveX2']},1)")
 for group, keys in [('homeUpdate', ['coverToTitle', 'metaGap', 'actionsGap', 'timeGap']),
+                    ('searchHistory', ['gap', 'paddingH', 'paddingV', 'radius']),
                     ('playerSeek', ['idleHeight', 'activeHeight', 'timeGap', 'lift']),
                     ('banner', ['height', 'radius', 'paddingH', 'bottomGap']),
                     ('appNotice', ['paddingV', 'actionGap', 'compactPaddingV', 'inlineCloseGap', 'controlSize', 'closeIconSize'])]:

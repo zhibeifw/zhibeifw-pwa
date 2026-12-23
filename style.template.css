@@ -103,6 +103,8 @@ small,.muted{color:var(--quiet)}
 .card strong,.card small{display:block;overflow-wrap:anywhere}
 .card strong{font-size:{{size_95rem}};line-height:1.4;font-weight:520;margin-top:{{size6px}}}
 .card small{font-size:{{size_82rem}}}
+.favorite-update{display:inline-block;width:{{size8px}};height:{{size8px}};margin-inline-end:{{size4px}};vertical-align:middle;border-radius:50%;background:var(--appNoticeLink)}
+@media(forced-colors:active){.favorite-update{background:LinkText;forced-color-adjust:none}}
 .card:hover strong,.section-link:hover,.album-meta a:hover{text-decoration:underline}
 .card:focus-visible{outline-offset:-{{size2px}}}
 .featured .card strong{font-size:{{size1_22rem}};margin-top:{{size6px}};line-height:1.35;font-weight:620}
@@ -139,6 +141,7 @@ small,.muted{color:var(--quiet)}
 .track-head h2{font-size:{{size_95rem}}}
 .track-head button{font-size:{{size_8rem}};color:var(--quiet);display:flex;align-items:center;gap:{{size4px}}}
 .track-head i{width:{{size16px}}}
+.episode-list + .section:has(.related){margin-top:{{size28px}}}
 .episode-list{list-style:none;padding:0;margin:0}
 .episode{display:flex;align-items:center;gap:{{size6px}};border-bottom:{{size1px}} solid var(--rule);padding:0 {{size8px}}}
 .episode:hover,.episode:focus-within,.episode.active{background:var(--wash)}
@@ -156,6 +159,12 @@ small,.muted{color:var(--quiet)}
 .row-action i{width:{{size17px}};height:{{size17px}}}
 .recent-row .cover{width:{{size60px}}}.recent-row .episode-title{align-items:flex-start;flex-direction:column;gap:{{size1px}}}
 .search-form{display:flex;gap:{{size10px}};max-width:{{size640px}};margin-bottom:{{size24px}}}
+.search-history{max-width:{{size640px}}}
+.history-heading{display:flex;align-items:center;justify-content:space-between;gap:{{searchHistory.gap}};margin-bottom:{{searchHistory.gap}}}
+.history-heading h2{font:inherit;color:var(--quiet)}
+.search-history button{min-height:{{size44px}};min-width:{{size44px}}}
+.history-terms{display:flex;flex-wrap:wrap;gap:{{searchHistory.gap}}}
+.history-terms .term{max-width:100%;text-align:start;overflow-wrap:anywhere;background:var(--rail);border-radius:{{searchHistory.radius}};padding:{{searchHistory.paddingV}} {{searchHistory.paddingH}}}
 .search-form input{flex:1;min-width:0;background:var(--rail);border:{{size1px}} solid var(--rule);border-radius:{{size8px}};padding:{{size10px}} {{size14px}}}
 .empty{text-align:center;color:var(--quiet);padding:{{size70px}} {{size20px}}}
 .empty>i{width:{{size38px}};height:{{size38px}};margin-bottom:{{size12px}}}.empty h2{color:var(--ink)}.empty p{margin-top:{{size4px}}}
@@ -388,7 +397,7 @@ html{scroll-padding-block:var(--header-height) var(--playback-space,0px)}
 @media(max-width:{{size840px}}){.course-primary{margin-inline:auto;margin-bottom:{{size8px}}}.series-info{display:flex;flex-direction:column}.series-info h1{order:-2}.course-primary{order:-1}}
 
 /* 首页 */
-body[data-page="home"] .section-head h2{font-size:{{size1_125rem}}}
+body[data-page="home"] .section-head h2,.section:has(.related) .section-head h2{font-size:{{size1_125rem}}}
 .update-card,.study-card,.pick-card{min-width:0;scroll-snap-align:start}
 .home-actions{display:flex;align-items:center;justify-content:space-between;gap:{{size6px}}}
 .home-play{display:flex;align-items:center;min-height:{{size44px}};padding:0;border-radius:{{size24px}};font-size:{{size1rem}};font-weight:600;flex:none}
@@ -510,3 +519,6 @@ body[data-page="home"] .section-head h2{font-size:{{size1_125rem}}}
 @container studies (width < {{size32_5rem}}){
  .shelf.studies.single{grid-auto-columns:100%}
 }
+
+.restore-options label{display:block;padding:{{size12px}} 0;cursor:pointer}
+.restore-options small{display:block;margin-left:{{size24px}};color:var(--labelSecondary)}

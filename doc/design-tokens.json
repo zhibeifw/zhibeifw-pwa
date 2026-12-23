@@ -1,4 +1,5 @@
 {
+  "_favoriteUpdate": "收藏列表状态左侧仅一个蓝点，颜色 color.appNoticeLink，直径 space.scale[1]，间距 space.scale[0]，电视按界面缩放。读屏加报有更新。仅新增单集触发，打开可用详情清除，不影响排序、收听记录或收藏状态。",
   "_说明": "智悲佛网 App 设计令牌（各端共用）。由 v1.0 的 src/theme 与各组件常量整理（2026-10-21）。Apple 与 Android 用脚本从本文件生成 Swift / Kotlin 常量，Windows 嵌入 JSON，PWA 按需生成网页样式与常量，界面代码只引用令牌名、不写数字。尺寸单位：iOS 为 pt、Android 为 dp（数值相同）。颜色：#RRGGBB 或 #RRGGBBAA（最后两位是透明度）。改数值只改这里，并说明来源（PRD 章节或用户决定）。",
   "television": {
     "_来源": "Apple TV 的 1920 点参考布局换算到 960dp 电视窗口",
@@ -168,16 +169,6 @@
         "weight": 700,
         "lineHeight": 41
       },
-      "sectionTitle": {
-        "size": 20,
-        "weight": 600,
-        "lineHeight": 25
-      },
-      "navTitle": {
-        "size": 17,
-        "weight": 600,
-        "lineHeight": 22
-      },
       "homeHeading": {
         "size": 18,
         "weight": 600,
@@ -197,6 +188,16 @@
         "size": 16,
         "weight": 600,
         "lineHeight": 21
+      },
+      "sectionTitle": {
+        "size": 20,
+        "weight": 600,
+        "lineHeight": 25
+      },
+      "navTitle": {
+        "size": 17,
+        "weight": 600,
+        "lineHeight": 22
       },
       "listRowTitle": {
         "size": 17,
@@ -427,15 +428,6 @@
     "androidElevation": 3
   },
   "component": {
-    "homePlayback": {
-      "studyHeight": 28,
-      "updateHeight": 34,
-      "hotHeight": 38,
-      "hotAlpha": 0.19,
-      "tvScale": 2,
-      "tvButtonGap": 10,
-      "progressWidth": 22
-    },
     "homeUpdate": {
       "_layout": "完整封面下首行左侧课名、右侧相对更新时间。第二行仅显示最新集名。第三行播放靠左、更多靠右。各行按封面宽度对齐。",
       "_title": "listRowTitle，labelPrimary。优先保留时间，按剩余宽度单行尾部省略，不按字数截断。完整课名用于读屏和课程页。",
@@ -447,6 +439,15 @@
       "coverToTitle": 8,
       "metaGap": 2,
       "actionsGap": 2
+    },
+    "homePlayback": {
+      "studyHeight": 28,
+      "updateHeight": 34,
+      "hotHeight": 38,
+      "hotAlpha": 0.19,
+      "tvScale": 2,
+      "tvButtonGap": 10,
+      "progressWidth": 22
     },
     "_来源": "PRD 10.6 各组件的尺寸（原生版开工时从 PRD 文字规格补入；以前散在组件代码里）",
     "pageTitle": {
@@ -491,6 +492,14 @@
       "minTouch": 44,
       "inlineArrowScale": 0.8,
       "_inlineArrowScale": "正文里的小箭头（播放页课程名、系列页分类名后）相对字号的比例"
+    },
+    "searchHistory": {
+      "_layout": "按词长从左到右换行，长词在按钮内换行，最多十条全部可见。标题用次级文字，右上仅一个红色垃圾桶，确认后全部清空。",
+      "_action": "原生按钮使用主文字与次级背景，电视保留系统焦点，触控与空间设备满足各自最小命中面积。",
+      "gap": 8,
+      "paddingH": 12,
+      "paddingV": 6,
+      "radius": 8
     },
     "searchField": {
       "height": 44,
@@ -837,6 +846,7 @@
       "scrollInset": 20,
       "shelfGap": 32,
       "shelfTitleGap": 12,
+      "shelfArrowSize": 30,
       "shelfCardGap": 20,
       "shelfTitleFont": 17,
       "shelfSmallCard": 220,
@@ -945,6 +955,7 @@
   },
   "widget": {
     "_来源": "Apple小组件的系统Gauge等比适配现有播放按钮区域，不自绘圆环。",
+    "_lockScreen": "继续播放。iPhone、iPad 圆形用 gaugeNative，只放进度环与播放或暂停。手机和平板长方形左侧课名、下方集数，各单行尾部省略，右侧 playProgressDiameter。Android 进度用原生 ProgressBar，整体使用 minTouchTarget.android。均不放封面、时间，整块一个操作。",
     "coverAspectRatio": 1.7777777778,
     "playProgressDiameter": 32,
     "latestPlayProgressDiameter": 24,

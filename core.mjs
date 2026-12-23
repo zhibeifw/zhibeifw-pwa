@@ -118,6 +118,17 @@ export function recentEntries(progress) {
     .slice(0,500);
 }
 
+export function relatedCourses(series,current){
+ const seen=new Set([current.id]),result=[];
+ for(const s of series){
+  if(s.categoryId!==current.categoryId||!s.episodes.length||seen.has(s.id))continue;
+  seen.add(s.id);
+  result.push(s);
+  if(result.length===10)break;
+ }
+ return result;
+}
+
 export function newCourses(series) {
  return series.filter(course => course.status === 'ongoing')
    .sort((a, b) => b.updatedAt - a.updatedAt)

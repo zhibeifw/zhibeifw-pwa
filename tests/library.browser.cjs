@@ -332,6 +332,17 @@ async function run(browser,checkGaps=false,checkHome=false){
  const errors=[];
  context.on('page',page=>page.on('pageerror',error=>{errors.push(error.message);console.error(error);}));
  await context.addInitScript(useLocalAudio);
+ if(!checkHome&&!checkGaps)await context.addInitScript(()=>{
+  const session=navigator.mediaSession;
+  if(!session)return;
+  const prototype=Object.getPrototypeOf(session);
+  const register=prototype.setActionHandler;
+  window.mediaActions=new Map();
+  prototype.setActionHandler=function(name,handler){
+   register.call(this,name,handler);
+   window.mediaActions.set(name,handler);
+  };
+ });
  // WebKit 启动 Service Worker 后，跨域请求可能不经过 Playwright 的拦截器。
  // 只为测试目录和线路配置提供固定数据，离线时让请求正常失败。
  if(browser.browserType().name()==='webkit')await context.addInitScript(catalog=>{
@@ -516,6 +527,23 @@ async function run(browser,checkGaps=false,checkHome=false){
  assert.equal(await primary.getAttribute('aria-label'),'继续收听，剩余2分钟');
  assert.equal(await wave.count(),0);
  assert.equal(await activeRowWave.count(),0);
+ if(!checkHome&&!checkGaps&&await page.evaluate(()=>!!navigator.mediaSession)){
+  const src=await page.evaluate(()=>audio.currentSrc);
+  const start=await page.evaluate(()=>audio.currentTime);
+  for(const [action,offset] of [['nexttrack',30],['previoustrack',15],['seekbackward',0],['seekforward',30],['previoustrack',15],['previoustrack',0]]){
+   await page.waitForFunction(()=>!audio.seeking);
+   await page.evaluate(name=>{
+    const handler=window.mediaActions.get(name);
+    if(!handler)throw new Error('未注册 '+name+'，当前有 '+[...window.mediaActions.keys()]);
+    handler({action:name});
+   },action);
+   await page.waitForFunction(()=>!audio.seeking);
+   const actual=await page.evaluate(()=>[audio.currentTime,audio.paused,audio.currentSrc]);
+   assert.ok(Math.abs(actual[0]-start-offset)<0.1,action+' 跳转秒数');
+   assert.deepEqual(actual.slice(1),[true,src]);
+  }
+  console.log('media actions ok');
+ }
  await primary.click();
  await page.waitForFunction(()=>!audio.paused && document.querySelector('#toggle').getAttribute('aria-label')==='暂停');
  assert.equal(new URL(page.url()).hash,'#series/series');

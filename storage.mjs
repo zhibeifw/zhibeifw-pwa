@@ -1,7 +1,20 @@
-import {validId} from './core.mjs';
+import {combine} from './backup.mjs';
+import {validId,limitSearchText,normalizeQuery} from './core.mjs';
 const PREFIX='zbfw.pwa.';
 export function read(key,fallback){try{return JSON.parse(localStorage.getItem(PREFIX+key))??fallback;}catch{return fallback;}}
 export function write(key,value){try{localStorage.setItem(PREFIX+key,JSON.stringify(value));return true;}catch{return false;}}
+
+// 只保存在当前站点的浏览器存储中。网页端不做繁简转换。
+export function searchHistory(){
+ const terms=read('searchHistory',[]);
+ return Array.isArray(terms)?terms.filter(t=>typeof t==='string'&&normalizeQuery(t)).slice(0,10):[];
+}
+export function saveSearch(value){
+ const term=limitSearchText(value.trim()),key=normalizeQuery(term);
+ if(!key)return false;
+ return write('searchHistory',[term,...searchHistory().filter(t=>normalizeQuery(t)!==key)].slice(0,10));
+}
+export const clearSearchHistory=()=>write('searchHistory',[]);
 
 // 先读整表，再用逐条记录覆盖。只有数据库提交成功，才清理本次读到且未再改变的旧值。
 export function legacyRecords(){
@@ -150,6 +163,30 @@ export function saveFavorite(seriesId,value){
  });
 }
 
+export function hasFavoriteUpdate(record,course){
+ if(!Array.isArray(record?.seenEpisodes))return false;
+ const seen=new Set(record.seenEpisodes);
+ return course.episodes.some(e=>!seen.has(e.id));
+}
+
+// 同一事务重新核对本次收藏。旧标签页不能还原已取消的收藏或覆盖较新的查看记录。
+export function acknowledgeFavorite(seriesId,addedAt,ids,initialize=false){
+ return transaction('favorites','readwrite',tx=>{
+  const store=tx.objectStore('favorites'),request=store.get(seriesId);
+  const result={result:null};
+  request.onsuccess=()=>{
+   const saved=request.result;
+   if(!saved||saved.addedAt!==addedAt)return;
+   const known=Array.isArray(saved.seenEpisodes)?saved.seenEpisodes:null;
+   if(initialize&&known){result.result=known;return;}
+   saved.seenEpisodes=[...new Set([...(known??[]),...ids])];
+   store.put(saved);
+   result.result=saved.seenEpisodes;
+  };
+  return result;
+ });
+}
+
 export function recentProgress(){
  return transaction('progress','readonly',tx=>tx.objectStore('progress').index('recent').getAll(null,500));
 }
@@ -182,15 +219,60 @@ export function saveProgress(id,record,action){
   };
  });
 }
-export function hideRecent(){
+export function hideRecent(at=Date.now()){
  return transaction('progress','readwrite',tx=>{
   const request=tx.objectStore('progress').index('recent').openCursor();
   request.onsuccess=()=>{
    const cursor=request.result;
    if(!cursor)return;
    const row=cursor.value;
-   cursor.update(progressRow(row.episodeId,{...row,hidden:true}));
+   cursor.update(progressRow(row.episodeId,{...row,hidden:true,visibilityAt:at}));
    cursor.continue();
   };
  });
 }
+
+// 必须在同一事务读出三组数据，比较和写回之间不能等待文件操作。
+function studyTransaction(catalog,incoming,replace){
+ const courses=new Map(catalog.series.map(s=>[s.id,s])),episodes=new Map();
+ for(const s of courses.values())for(const e of s.episodes)episodes.set(e.id,[s,e]);
+ const names=['favorites','progress','series_progress'];
+ return transaction(names,incoming?'readwrite':'readonly',tx=>{
+  const stores=names.map(name=>tx.objectStore(name));
+  const requests=stores.map(store=>store.getAll()),output={};
+  requests[2].onsuccess=()=>{
+   try{
+    const [stars,rows,positions]=requests.map(r=>r.result);
+    const previous=new Map(stars.map(f=>[f.seriesId,f]));
+    const anchors=new Map(positions.map(p=>[p.seriesId,p.studyEpisodeId]));
+    function snapshot(){
+     return [Date.now(),stars.map(f=>[f.seriesId,f.addedAt??0,f.title??'',f.coverPath??'']),rows.map(p=>{
+      const [s,e]=episodes.get(p.episodeId)??[],series=p.seriesId??s?.id;
+      return [p.episodeId,series,p.position??0,p.duration??0,!!p.completed,!!p.hidden,p.modified??0,
+       p.updated??p.modified??0,p.seriesTitle??s?.title??'',p.episodeTitle??e?.title??'',p.coverPath??s?.coverPath??'',
+       anchors.get(series)===p.episodeId,p.visibilityAt??p.modified??0];
+     })];
+    }
+    if(!incoming){output.result=snapshot();return;}
+    const [,favorites,progress]=replace?incoming:combine(snapshot(),incoming);
+    for(const store of stores)store.clear();
+    for(const [seriesId,addedAt,title,coverPath] of favorites){
+     const seenEpisodes=previous.get(seriesId)?.seenEpisodes??courses.get(seriesId)?.episodes.map(e=>e.id);
+     stores[0].put({seriesId,addedAt,title,coverPath,seenEpisodes});
+    }
+    const states=new Map();
+    for(const [id,seriesId,position,duration,completed,hidden,modified,updated,seriesTitle,episodeTitle,coverPath,anchor,visibilityAt] of progress){
+     stores[1].put(progressRow(id,{seriesId,position,duration,completed,hidden,modified,updated,seriesTitle,episodeTitle,coverPath,visibilityAt}));
+     const state=states.get(seriesId)??{seriesId};
+     if(anchor)state.studyEpisodeId=id;
+     if(completed&&position>0&&(state.reviewTime??-1)<modified){state.reviewEpisodeId=id;state.reviewTime=modified;}
+     states.set(seriesId,state);
+    }
+    for(const state of states.values()){delete state.reviewTime;stores[2].put(state);}
+   }catch{tx.abort();}
+  };
+  return output;
+ });
+}
+export const studySnapshot=catalog=>studyTransaction(catalog);
+export const restoreStudy=(catalog,data,replace=false)=>studyTransaction(catalog,data,replace);
