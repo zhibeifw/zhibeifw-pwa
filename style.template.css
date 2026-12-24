@@ -390,7 +390,9 @@ html{scroll-padding-block:var(--header-height) var(--playback-space,0px)}
  .course-play progress{width:{{course.progressCompactWidth}}}
 }
 .course-count{color:var(--quiet);font-size:{{seriesCompletion.size}}}
-.episode-options{flex:none;background:transparent;color:var(--quiet)}
+/* 首页和单集列表的更多按钮保留原点击范围和键盘焦点，悬停、点按时不加圆形底色。 */
+.episode-options{flex:none;background:transparent;color:var(--quiet);-webkit-tap-highlight-color:transparent}
+button.episode-options:hover{background:transparent}
 .episode-menu{position:fixed;inset:auto;margin:0;max-width:100%;max-height:100%;border:0;background:var(--surface);color:var(--ink);padding:{{size8px}};border-radius:{{size16px}};box-shadow:0 {{size8px}} {{size32px}} #0002,0 0 0 {{size1px}} var(--rule)}
 .episode-menu button{display:flex;align-items:center;justify-content:flex-start;gap:{{size10px}};width:100%;padding:0 {{size14px}};min-height:{{size44px}};color:inherit}
 .episode-menu button:is(:focus-visible,:hover){background:var(--wash)}
@@ -459,7 +461,6 @@ body[data-page="home"] .section-head h2,.section:has(.related) .section-head h2{
 .study-info span:first-child{font-size:{{size_75rem}};line-height:{{size1rem}};font-weight:500}
 .study-info strong{font-size:{{size_9375rem}};font-weight:600;line-height:{{size1_25rem}}}
 .home-actions{margin-left:var(--indent);justify-content:flex-start;gap:{{size2px}};flex-wrap:wrap}
-.home-actions .episode-options:hover{background:var(--wash)}
 .home-actions .episode-options:focus-visible,.home-play:focus-visible{outline-offset:-{{size2px}}}
 @container(max-width:{{size19rem}}){
  .study-art,.home-actions{--indent:calc(var(--thumb) + {{size10px}})}
@@ -486,7 +487,6 @@ body[data-page="home"] .section-head h2,.section:has(.related) .section-head h2{
 .pick-caption strong{font-size:{{size_9375rem}};line-height:{{size1_25rem}};font-weight:600;color:#fffffff0}
 .pick-link:hover strong{text-decoration:underline}
 .picks .episode-options{color:#fffd}
-.picks .episode-options:hover{background:#fff2}
 .picks .episode-menu{min-width:{{size142px}}}
 .picks .episode-menu button{border-radius:{{size9px}}}
 .picks .episode-menu i{width:{{size20px}};height:{{size20px}}}
