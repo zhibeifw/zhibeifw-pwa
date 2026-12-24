@@ -527,6 +527,35 @@ async function run(browser,checkGaps=false,checkHome=false){
  assert.equal(await primary.getAttribute('aria-label'),'继续收听，剩余2分钟');
  assert.equal(await wave.count(),0);
  assert.equal(await activeRowWave.count(),0);
+ if(!checkHome&&!checkGaps){
+  const start=await page.evaluate(()=>{document.querySelector('main').focus();return audio.currentTime;});
+  for(const [key,delta] of [['Shift+ArrowRight',30],['Shift+ArrowLeft',15],['Shift+ArrowLeft',0]]){
+   await page.keyboard.press(key);
+   await page.waitForFunction(()=>!audio.seeking);
+   assert.ok(Math.abs(await page.evaluate(()=>audio.currentTime)-start-delta)<0.1,key);
+  }
+  await page.keyboard.press('Space');
+  await page.waitForFunction(()=>!audio.paused);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(()=>audio.paused);
+  const beforeSlash=page.url();
+  await page.keyboard.press('/');
+  assert.equal(page.url(),beforeSlash);
+  await search.click();
+  await field.waitFor();
+  const pausedAt=await page.evaluate(()=>audio.currentTime);
+  await field.fill('课程名');
+  await field.press('Space');
+  await field.press('Shift+ArrowLeft');
+  await field.press('/');
+  assert.equal(await field.inputValue(),'课程名/');
+  assert.deepEqual(await page.evaluate(()=>[audio.paused,audio.currentTime]),[true,pausedAt]);
+  await page.locator('main').focus();
+  await page.keyboard.press('Shift+Enter');
+  await page.waitForURL('**/#series/series');
+  await primary.locator('progress').waitFor();
+  console.log('keyboard shortcuts ok');
+ }
  if(!checkHome&&!checkGaps&&await page.evaluate(()=>!!navigator.mediaSession)){
   const src=await page.evaluate(()=>audio.currentSrc);
   const start=await page.evaluate(()=>audio.currentTime);

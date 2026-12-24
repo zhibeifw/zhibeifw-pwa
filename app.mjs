@@ -1411,7 +1411,23 @@ window.addEventListener('offline',()=>{updateCatalogWarning();notice('网络已�
  updateCatalogWarning();
  refresh(true);
 });
-document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body&&current){e.preventDefault();toggle();}});
+document.addEventListener('keydown',e=>{
+ if(e.defaultPrevented || e.isComposing || e.keyCode===229 || e.ctrlKey || e.metaKey || e.altKey)return;
+ const target=e.target;
+ if(!(target instanceof HTMLElement) || target.isContentEditable || target.closest('input,textarea,select,[role=textbox],[role=slider]'))return;
+ if(main.inert || more.open || $('dialog[open],.episode-options[aria-expanded=true]'))return;
+ // 保留按钮、链接和菜单的系统激活键。网页不接管浏览器查找和历史导航。
+ const background=target===document.body || target===main;
+ if(!current)return;
+ let action;
+ if(!e.shiftKey && e.code==='Space' && background)action=toggle;
+ if(e.shiftKey && e.key==='Enter' && background)action=()=>{location.hash=route('series',current.s.id);};
+ if(e.shiftKey && e.key==='ArrowLeft' && canSeek())action=skipBackward;
+ if(e.shiftKey && e.key==='ArrowRight' && canSeek())action=skipForward;
+ if(!action)return;
+ e.preventDefault();
+ if(!e.repeat)action();
+});
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).catch(()=>{});
 [catalog]=await Promise.all([restoreCatalog(),restoreLibrary()]);
 await initializeFavoriteUpdates();
